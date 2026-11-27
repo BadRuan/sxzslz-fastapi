@@ -4,6 +4,7 @@
 `_to_upload_result`，现集中于此，避免同一份逻辑在多处重复维护。
 """
 
+from ipaddress import ip_address
 from typing import Optional
 
 from fastapi import HTTPException, Request, status
@@ -16,14 +17,24 @@ from app.types import FILE_FORBIDDEN
 def client_info(request: Request) -> tuple[Optional[str], Optional[str]]:
     """从请求中提取客户端 IP 与 User-Agent，供操作日志记录。
 
-    IP 优先取 X-Forwarded-For 首个值（反向代理场景），否则取直接连接 IP。
+    IP 优先取前端获取的 X-Client-IP（经 ipaddress 校验；客户端提供、与 XFF
+    同信任级、仅审计用），否则 X-Forwarded-For 首个值（反向代理场景），
+    否则取直接连接 IP。
     """
     client_ip: Optional[str] = None
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        client_ip = forwarded.split(",")[0].strip()
-    else:
-        client_ip = request.client.host if request.client else None
+    client_ip_header = request.headers.get("x-client-ip")
+    if client_ip_header:
+        try:
+            ip_address(client_ip_header)
+            client_ip = client_ip_header
+        except ValueError:
+            client_ip = None  # 非法值忽略，落入下方原有链路
+    if client_ip is None:
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            client_ip = forwarded.split(",")[0].strip()
+        else:
+            client_ip = request.client.host if request.client else None
     user_agent = request.headers.get("user-agent")
     return client_ip, user_agent
 

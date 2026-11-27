@@ -38,7 +38,7 @@ class OperationLog(SQLModel, table=True):
     result: str = Field(index=True)
     # 失败原因（result=failed 时填写）
     message: Optional[str] = Field(default=None)
-    # 客户端 IP（来自请求头 X-Forwarded-For 或直接连接 IP）
+    # 客户端 IP（来自 X-Client-IP（前端获取）或 X-Forwarded-For 或直连 IP）
     client_ip: Optional[str] = Field(default=None)
     # 客户端 User-Agent
     user_agent: Optional[str] = Field(default=None)

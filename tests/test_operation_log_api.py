@@ -182,3 +182,63 @@ async def test_log_write_failure_does_not_leak_partial_rows(session, monkeypatch
     await session.commit()  # 模拟请求会话的收尾 commit
     rows = (await session.exec(select(OperationLog))).all()
     assert list(rows) == [], "日志写失败的半成品行不应随主事务提交"
+
+
+async def test_client_ip_header_preferred_over_xff(client, superadmin_headers):
+    """X-Client-IP 优先于 X-Forwarded-For（前端获取的公网 IP 口径）。"""
+    resp = await client.post(
+        "/articles/",
+        json={"title": "IP头优先级验证"},
+        headers={
+            **superadmin_headers,
+            "X-Client-IP": "203.0.113.7",
+            "X-Forwarded-For": "198.51.100.9",
+        },
+    )
+    assert resp.status_code == 201
+    resp = await client.get("/logs/", headers=superadmin_headers)
+    first = resp.json()["data"][0]
+    assert first["client_ip"] == "203.0.113.7"
+
+
+async def test_client_ip_header_ipv6_accepted(client, superadmin_headers):
+    """IPv6 头值必须被接受（本机网络公网 IP 普遍为 v6）。"""
+    resp = await client.post(
+        "/articles/",
+        json={"title": "IPv6头验证"},
+        headers={**superadmin_headers, "X-Client-IP": "2001:db8::1"},
+    )
+    assert resp.status_code == 201
+    resp = await client.get("/logs/", headers=superadmin_headers)
+    first = resp.json()["data"][0]
+    assert first["client_ip"] == "2001:db8::1"
+
+
+async def test_client_ip_header_invalid_falls_back_to_xff(client, superadmin_headers):
+    """非法 X-Client-IP 忽略并回退 X-Forwarded-For，不得记为 None 或原样入库。"""
+    resp = await client.post(
+        "/articles/",
+        json={"title": "非法IP头回退验证"},
+        headers={
+            **superadmin_headers,
+            "X-Client-IP": "not-an-ip",
+            "X-Forwarded-For": "198.51.100.9",
+        },
+    )
+    assert resp.status_code == 201
+    resp = await client.get("/logs/", headers=superadmin_headers)
+    first = resp.json()["data"][0]
+    assert first["client_ip"] == "198.51.100.9"
+
+
+async def test_xff_used_when_no_client_ip_header(client, superadmin_headers):
+    """回归：不带 X-Client-IP 时保持原行为（XFF 优先于直连地址）。"""
+    resp = await client.post(
+        "/articles/",
+        json={"title": "XFF回归验证"},
+        headers={**superadmin_headers, "X-Forwarded-For": "198.51.100.10"},
+    )
+    assert resp.status_code == 201
+    resp = await client.get("/logs/", headers=superadmin_headers)
+    first = resp.json()["data"][0]
+    assert first["client_ip"] == "198.51.100.10"
