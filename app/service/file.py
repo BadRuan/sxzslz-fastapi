@@ -72,8 +72,8 @@ class BaseFileService(Generic[ModelT]):
         self.dirs = dirs
 
     # ---------- 子类覆写：差异点 ----------
-    def ensure_type(self, content_type: str | None) -> None:
-        """MIME 白名单校验；子类必须实现。"""
+    def ensure_type(self, content_type: str | None, filename: str | None = None) -> None:
+        """MIME 白名单校验；子类必须实现。filename 供子类做扩展名兜底。"""
         raise NotImplementedError
 
     async def post_upload(self, slugname: str, raw_path: str) -> _UploadResult:
@@ -93,7 +93,7 @@ class BaseFileService(Generic[ModelT]):
     async def add(
         self, filename: str, mime_type: str, file: UploadFile, user_id: int
     ) -> Optional[ModelT]:
-        self.ensure_type(mime_type)
+        self.ensure_type(mime_type, filename)
         suffix = Path(filename).suffix
         slugname = self.slug_factory() + suffix
         raw_path = path.join(self.dirs[0], slugname)
@@ -136,7 +136,7 @@ class BaseFileService(Generic[ModelT]):
         # 先整批校验类型，避免写入部分文件后才发现第 N 个文件类型非法
         for index, file in enumerate(files, start=1):
             try:
-                self.ensure_type(file.content_type)
+                self.ensure_type(file.content_type, file.filename)
             except ServiceError as exc:
                 raise ServiceError(file_error(index, file, exc)) from exc
 

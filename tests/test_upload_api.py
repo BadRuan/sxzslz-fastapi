@@ -325,6 +325,61 @@ async def test_upload_document_new_common_types_accepted(
         assert resp.status_code == 200, f"{mime} 应被接受，实际 {resp.status_code}: {resp.text}"
 
 
+async def test_upload_document_unknown_mime_with_known_extension_accepted(
+    client, auth_headers, tmp_path, monkeypatch
+):
+    """非标准 MIME（如国产浏览器报 octet-stream）但扩展名在白名单 → 通过
+
+    回归：优麒麟系统浏览器上传 doc/docx/xls/xlsx 被拒，
+    File.type 由浏览器 MIME 表决定、并不可靠，需扩展名兜底。
+    """
+    _stub_doc_upload_dir(tmp_path, monkeypatch)
+    cases = [
+        ("报告.docx", b"PK\x03\x04docx", "application/octet-stream"),
+        ("表格.xlsx", b"PK\x03\x04xlsx", "application/octet-stream"),
+        ("旧文档.doc", b"\xd0\xcf\x11\xe0doc", "application/octet-stream"),
+    ]
+    for name, content, mime in cases:
+        resp = await client.post(
+            "/document/",
+            files={"file": (name, content, mime)},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 200, f"{name}({mime}) 应被接受，实际 {resp.text}"
+
+
+async def test_upload_documents_batch_unknown_mime_with_known_extension_accepted(
+    client, auth_headers, tmp_path, monkeypatch
+):
+    """批量路径的扩展名兜底（add_many 的整批类型校验同样生效）"""
+    _stub_doc_upload_dir(tmp_path, monkeypatch)
+    resp = await client.post(
+        "/document/batch/",
+        files=[
+            ("files", ("a.docx", b"PK\x03\x04docx", "application/octet-stream")),
+            ("files", ("b.pdf", b"%PDF-1.4", "application/octet-stream")),
+        ],
+        headers=auth_headers,
+    )
+    assert resp.status_code == 200, resp.text
+    assert [item["filename"] for item in resp.json()] == ["a.docx", "b.pdf"]
+
+
+async def test_upload_document_unknown_mime_and_extension_still_rejected(
+    client, auth_headers
+):
+    """MIME 与扩展名都不在白名单 → 仍 400（兜底不放行未知类型）"""
+    resp = await client.post(
+        "/document/",
+        files={"file": ("evil.xyz", b"MZ", "application/octet-stream")},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 400
+    detail = resp.json()["detail"]
+    assert "不支持的文件类型" in detail
+    assert "application/octet-stream" in detail
+
+
 async def test_upload_image_corrupt_content(
     client, auth_headers, tmp_path, monkeypatch
 ):

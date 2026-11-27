@@ -9,16 +9,28 @@ from app.errors import ServiceError
 from app.model import Document
 from app.model.document import generate_slug
 from app.schema import DocumentOut, DocumentSort, PageResponse, page_response
-from app.settings import DOCUMENT_TYPE_LABEL, allow_type, settings, upload_dir
+from app.settings import (
+    DOCUMENT_EXTENSIONS,
+    DOCUMENT_TYPE_LABEL,
+    allow_type,
+    settings,
+    upload_dir,
+)
 from app.service.file import BaseFileService
 from app.service.operation_log import OperationService
 from app.utils import storage_error_from
 
 
-def ensure_document_type(content_type: str | None) -> None:
-    """文档 MIME 白名单校验（单文件 / 批量共用同一文案）"""
+def ensure_document_type(content_type: str | None, filename: str | None = None) -> None:
+    """文档类型校验（单文件 / 批量共用同一文案）
+
+    MIME 白名单优先；浏览器 File.type 由系统 MIME 表查得、并不可靠
+    （如部分国产浏览器对 doc/docx/xls/xlsx 报 application/octet-stream 或空串），
+    MIME 不中时按扩展名兜底（扩展名与 Content-Type 同为客户端提供，信任级别不变）。
+    """
     received = content_type or "未知"
-    if received not in allow_type.document:
+    ext = path.splitext(filename or "")[1].lower().lstrip(".")
+    if received not in allow_type.document and ext not in DOCUMENT_EXTENSIONS:
         raise ServiceError(
             f"不支持的文件类型「{received}」，仅支持 {DOCUMENT_TYPE_LABEL} 格式"
         )
@@ -35,8 +47,8 @@ class DocumentService(BaseFileService[Document]):
             dirs=(upload_dir.document,),
         )
 
-    def ensure_type(self, content_type: str | None) -> None:
-        ensure_document_type(content_type)
+    def ensure_type(self, content_type: str | None, filename: str | None = None) -> None:
+        ensure_document_type(content_type, filename)
 
     async def list_paginated(
         self,

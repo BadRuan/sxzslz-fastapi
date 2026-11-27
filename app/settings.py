@@ -107,10 +107,24 @@ allow_type: AllowType = AllowType(
     ],
 )
 
+# 文档扩展名兜底白名单（与 allow_type.document 同步维护）。
+# 浏览器 File.type 由系统 MIME 表查得、并不可靠（如部分国产浏览器对
+# doc/docx/xls/xlsx 报 application/octet-stream 或空串），MIME 不中时按扩展名兜底；
+# 扩展名与 Content-Type 同为客户端提供，兜底不降低现有信任级别。
+DOCUMENT_EXTENSIONS: frozenset[str] = frozenset(
+    {
+        "txt", "csv", "md", "rtf", "pdf",
+        "doc", "docx", "docm", "xls", "xlsx", "xlsm",
+        "ppt", "pptx", "pptm",
+        "odt", "ods", "odp",
+        "zip", "7z", "rar", "gz", "tgz", "tar", "epub",
+    }
+)
+
 # 展示给前端的友好后缀列表（与 allow_type 同步维护；报错文案引用）
 IMAGE_TYPE_LABEL = "JPG、PNG、GIF、WebP、BMP、TIFF、ICO"
 DOCUMENT_TYPE_LABEL = (
     "txt、csv、md、rtf、pdf、"
     "doc、docx、docm、xls、xlsx、xlsm、ppt、pptx、pptm、"
-    "odt、ods、odp、zip、7z、rar、gz、tar、epub"
+    "odt、ods、odp、zip、7z、rar、gz、tgz、tar、epub"
 )

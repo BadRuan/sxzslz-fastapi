@@ -36,7 +36,8 @@ class ImageService(BaseFileService[Image]):
             dirs=(upload_dir.image_raw, upload_dir.image_preview),
         )
 
-    def ensure_type(self, content_type: str | None) -> None:
+    def ensure_type(self, content_type: str | None, filename: str | None = None) -> None:
+        # 图片不按扩展名兜底：浏览器对图片 MIME 映射可靠，且预览依赖 PIL 实际解码
         ensure_image_type(content_type)
 
     async def post_upload(
