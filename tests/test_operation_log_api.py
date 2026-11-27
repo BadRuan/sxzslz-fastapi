@@ -231,6 +231,23 @@ async def test_client_ip_header_invalid_falls_back_to_xff(client, superadmin_hea
     assert first["client_ip"] == "198.51.100.9"
 
 
+async def test_client_ip_header_with_comma_list_falls_back_to_xff(client, superadmin_headers):
+    """X-Client-IP 为逗号列表（多值非法）时同样回退 X-Forwarded-For。"""
+    resp = await client.post(
+        "/articles/",
+        json={"title": "逗号列表IP头回退验证"},
+        headers={
+            **superadmin_headers,
+            "X-Client-IP": "1.2.3.4, 5.6.7.8",
+            "X-Forwarded-For": "198.51.100.9",
+        },
+    )
+    assert resp.status_code == 201
+    resp = await client.get("/logs/", headers=superadmin_headers)
+    first = resp.json()["data"][0]
+    assert first["client_ip"] == "198.51.100.9"
+
+
 async def test_xff_used_when_no_client_ip_header(client, superadmin_headers):
     """回归：不带 X-Client-IP 时保持原行为（XFF 优先于直连地址）。"""
     resp = await client.post(
