@@ -11,8 +11,17 @@ from typing import List, Literal, Optional, Tuple
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.dao.point import PointCrud, PointSummaryCrud
+from app.dao.user import UserCrud
 from app.model import PointRecord, PointSummary, User
-from app.schema.point import PointSummaryOut
+from app.schema.common import PageResponse, page_response
+from app.schema.point import (
+    PointRecordOut,
+    PointSummaryOut,
+    RankingItemOut,
+    RankingOut,
+    UserProfilePointsOut,
+)
+from app.service.operation_log import OperationService
 
 # 等级阈值（累计积分下界, 名称）；最高档没有下一档
 LEVELS: List[Tuple[int, str]] = [
@@ -45,6 +54,15 @@ def level_of(total_points: int) -> Tuple[int, str, Optional[int]]:
             level, name = threshold, label
     next_points = next((t for t, _ in LEVELS if t > total_points), None)
     return level, name, next_points
+
+
+def _period_points(summary: PointSummary, period: str) -> int:
+    """按榜单周期取分值（day/month 的过期归零已由 DAO 查询条件保证）"""
+    if period == "day":
+        return summary.day_points
+    if period == "month":
+        return summary.month_points
+    return summary.total_points
 
 
 class PointService:
@@ -237,3 +255,89 @@ class PointService:
             await self.award(user_id, "upload_image", 1)
         else:
             await self.award(user_id, "upload_document", 3)
+
+    async def profile_of(self, user_id: int) -> Optional[UserProfilePointsOut]:
+        """他人积分概览；用户不存在返回 None（由路由转 404）"""
+        user = await UserCrud(self.session).get_by_id(user_id)
+        if user is None:
+            return None
+        summary = await self.summary_crud.ensure(user_id)
+        level, level_name, _ = level_of(summary.total_points)
+        return UserProfilePointsOut(
+            user_id=user.id,
+            nickname=user.nickname,
+            slug=user.slug,
+            total_points=summary.total_points,
+            level=level,
+            level_name=level_name,
+        )
+
+    async def records(
+        self, user_id: int, page: int, page_size: int
+    ) -> PageResponse[PointRecordOut]:
+        """分页查询本人积分流水（时间倒序）"""
+        rows, total = await self.record_crud.list_records(user_id, page, page_size)
+        data = [PointRecordOut.model_validate(row) for row in rows]
+        return page_response(data, total, page, page_size)
+
+    async def ranking(self, period: Literal["day", "month", "total"], limit: int) -> RankingOut:
+        """榜单：day/month 只看当期，total 看累计；rank 按返回顺序编号"""
+        rows = await self.summary_crud.list_ranking(period, limit)
+        items: List[RankingItemOut] = []
+        for index, (summary, user) in enumerate(rows, start=1):
+            level, level_name, _ = level_of(summary.total_points)
+            items.append(
+                RankingItemOut(
+                    rank=index,
+                    user_id=user.id,
+                    nickname=user.nickname,
+                    slug=user.slug,
+                    points=_period_points(summary, period),
+                    level=level,
+                    level_name=level_name,
+                )
+            )
+        return RankingOut(period=period, items=items)
+
+    async def adjust(
+        self,
+        user_id: int,
+        points: int,
+        reason: str,
+        *,
+        operator_id: Optional[int] = None,
+        operator_name: Optional[str] = None,
+        client_ip: Optional[str] = None,
+        user_agent: Optional[str] = None,
+    ) -> Optional[PointRecordOut]:
+        """管理员手工调分：写 admin 流水、同步汇总、记操作日志。
+
+        扣分不会把总分/当日/当月扣成负数（按实际生效的 delta 计）。
+        用户不存在返回 None（由路由转 404）。
+        """
+        user = await UserCrud(self.session).get_by_id(user_id)
+        if user is None:
+            return None
+        record = PointRecord(
+            user_id=user_id,
+            action="admin_adjust",
+            source="admin",
+            base_points=points,
+            points=points,
+            operator_id=operator_id,
+            reason=reason,
+        )
+        await self.record_crud.add(record)
+        await self.summary_crud.apply_delta(user_id, points)
+        await OperationService(self.session).log_operation(
+            action="admin_adjust",
+            object_type="points",
+            object_id=str(user_id),
+            object_name=user.nickname,
+            operator_id=operator_id,
+            operator_name=operator_name,
+            message=f"{points:+d} 分：{reason}",
+            client_ip=client_ip,
+            user_agent=user_agent,
+        )
+        return PointRecordOut.model_validate(record)
