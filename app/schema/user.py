@@ -10,6 +10,7 @@ class UserOut(BaseModel):
     slug: str
     nickname: str
     is_superuser: bool = False
+    is_active: bool = True
 
 
 class UserCreate(BaseModel):
@@ -20,6 +21,19 @@ class UserCreate(BaseModel):
     password: str | None = Field(
         default=None, min_length=6, max_length=128, description="密码，缺省 abc123"
     )
+
+
+class UserStatusUpdate(BaseModel):
+    """PATCH /users/{id}/status：超管停用 / 启用普通账户"""
+
+    is_active: bool = Field(description="True 启用，False 停用")
+
+
+class UserStatusOut(BaseModel):
+    """停用 / 启用结果"""
+
+    id: int
+    is_active: bool
 
 
 class PasswordResetOut(BaseModel):

@@ -2,10 +2,15 @@ from typing import List, Optional
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.dao import UserCrud
+from app.dao import PointSummaryCrud, UserCrud
 from app.errors import ServiceError
 from app.model import User
-from app.schema import PasswordResetOut, UserCreate, UserOut
+from app.schema import (
+    PasswordResetOut,
+    UserCreate,
+    UserOut,
+    UserStatusOut,
+)
 from app.service.operation_log import OperationService
 from app.settings import settings
 
@@ -112,6 +117,8 @@ class UserService:
             is_superuser=False,
         )
         await self.crud.add(user)
+        # 新账户同步建积分汇总行，避免后续计分时再补建
+        await PointSummaryCrud(self.session).ensure(user.id)
         await OperationService(self.session).log_operation(
             action="create_account",
             object_type="account",
@@ -152,26 +159,33 @@ class UserService:
             detail=f"密码已重置为 {settings.DEFAULT_USER_PASSWORD}"
         )
 
-    async def delete(
+    async def set_active(
         self,
         user: User,
+        is_active: bool,
         *,
         operator_id: Optional[int] = None,
         operator_name: Optional[str] = None,
         client_ip: Optional[str] = None,
         user_agent: Optional[str] = None,
-    ) -> None:
-        """硬删除账户；其文章 / 上传文件保留（user 关联自然为空）。
-        成功后记操作日志 delete_account；写日志失败不影响主响应。"""
-        await self.crud.delete(user)
+    ) -> UserStatusOut:
+        """停用 / 启用账户（脏对象随请求结束 commit）。
+
+        停用后该账户无法登录，已签发的 token 也会被鉴权层拒绝（401）。
+        成功后记操作日志 update_account；写日志失败不影响主响应。
+        """
+        user.is_active = is_active
+        await self.session.flush()
         await OperationService(self.session).log_operation(
-            action="delete_account",
+            action="update_account",
             object_type="account",
             object_id=str(user.id),
             object_name=user.username,
             operator_id=operator_id,
             operator_name=operator_name,
             result="success",
+            message="启用账户" if is_active else "停用账户",
             client_ip=client_ip,
             user_agent=user_agent,
         )
+        return UserStatusOut(id=user.id, is_active=user.is_active)

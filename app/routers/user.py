@@ -1,11 +1,17 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth import get_current_user, require_superuser
 from app.database import get_session
 from app.model import User
 from app.routers._common import client_info
-from app.schema import PasswordResetOut, UserCreate, UserOut
+from app.schema import (
+    PasswordResetOut,
+    UserCreate,
+    UserOut,
+    UserStatusOut,
+    UserStatusUpdate,
+)
 from app.service import UserService
 from app.types import ACCOUNT_MANAGE_FORBIDDEN
 
@@ -56,14 +62,15 @@ async def reset_account_password(
     )
 
 
-@router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_account(
+@router.patch("/{user_id}/status", response_model=UserStatusOut)
+async def update_account_status(
     user_id: int,
+    data: UserStatusUpdate,
     request: Request,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(require_superuser(ACCOUNT_MANAGE_FORBIDDEN)),
 ):
-    """删除普通账户（仅超管）：其文章与上传文件保留，作者关联变为空"""
+    """停用 / 启用普通账户（仅超管）：停用后无法登录，旧 token 立即失效"""
     client_ip, user_agent = client_info(request)
     service = UserService(session)
     target = await service.get_by_id(user_id)
@@ -71,13 +78,13 @@ async def delete_account(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="用户不存在")
     if target.is_superuser:
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail="不能删除超级管理员账户"
+            status_code=status.HTTP_403_FORBIDDEN, detail="不能停用超级管理员账户"
         )
-    await service.delete(
+    return await service.set_active(
         target,
+        data.is_active,
         operator_id=current_user.id,
         operator_name=current_user.nickname,
         client_ip=client_ip,
         user_agent=user_agent,
     )
-    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -1,4 +1,4 @@
-"""用户账户管理：仅超管可创建 / 删除普通账户、重置密码为 abc123"""
+"""用户账户管理：仅超管可创建 / 停用启用普通账户、重置密码为 abc123"""
 from app.schema import ArticleCreate
 from app.service import ArticleService
 
@@ -135,52 +135,94 @@ async def test_reset_password_requires_auth(client, default_user):
     assert resp.status_code == 401
 
 
-# ---------- 删除普通账户 ----------
+# ---------- 停用 / 启用普通账户 ----------
 
 
-async def test_delete_account(client, default_user, superadmin_headers):
-    """删除后无法登录、用户列表不再出现"""
-    resp = await client.delete(f"/users/{default_user.id}", headers=superadmin_headers)
-    assert resp.status_code == 204
-    assert resp.content == b""
+async def test_disable_account(client, default_user, superadmin_headers):
+    """停用后无法登录；账户仍在（不再物理删除）"""
+    resp = await client.patch(
+        f"/users/{default_user.id}/status",
+        json={"is_active": False},
+        headers=superadmin_headers,
+    )
+    assert resp.status_code == 200
+    assert resp.json() == {"id": default_user.id, "is_active": False}
 
-    assert (await _login(client, "admin", "test123")).status_code == 401
+    login = await _login(client, "admin", "test123")
+    assert login.status_code == 403
+    assert login.json()["detail"] == "账号已停用"
+
     users = {u["id"] for u in (await client.get("/base/")).json()["user"]}
-    assert default_user.id not in users
+    assert default_user.id in users
 
 
-async def test_delete_account_keeps_articles(
+async def test_enable_account_restores_login(
+    client, default_user, superadmin_headers
+):
+    """重新启用后可正常登录"""
+    await client.patch(
+        f"/users/{default_user.id}/status",
+        json={"is_active": False},
+        headers=superadmin_headers,
+    )
+    resp = await client.patch(
+        f"/users/{default_user.id}/status",
+        json={"is_active": True},
+        headers=superadmin_headers,
+    )
+    assert resp.status_code == 200
+    assert resp.json()["is_active"] is True
+    assert (await _login(client, "admin", "test123")).status_code == 200
+
+
+async def test_disable_account_keeps_articles(
     client, session, default_user, superadmin_headers
 ):
-    """删除账户后其文章保留，作者关联变为 null（无数据库外键）"""
+    """停用账户后其文章与作者关联都保留（停用不是删除）"""
     article = await ArticleService(session).create(
         ArticleCreate(title="离职同事的文章"), user_id=default_user.id
     )
-    resp = await client.delete(f"/users/{default_user.id}", headers=superadmin_headers)
-    assert resp.status_code == 204
+    resp = await client.patch(
+        f"/users/{default_user.id}/status",
+        json={"is_active": False},
+        headers=superadmin_headers,
+    )
+    assert resp.status_code == 200
 
     detail = await client.get(f"/articles/{article.slug}")
     assert detail.status_code == 200
-    assert detail.json()["user"] is None
+    assert detail.json()["user"]["id"] == default_user.id
 
 
-async def test_delete_superadmin_forbidden(client, superadmin, superadmin_headers):
-    resp = await client.delete(f"/users/{superadmin.id}", headers=superadmin_headers)
+async def test_disable_superadmin_forbidden(client, superadmin, superadmin_headers):
+    resp = await client.patch(
+        f"/users/{superadmin.id}/status",
+        json={"is_active": False},
+        headers=superadmin_headers,
+    )
     assert resp.status_code == 403
-    assert resp.json()["detail"] == "不能删除超级管理员账户"
+    assert resp.json()["detail"] == "不能停用超级管理员账户"
 
 
-async def test_delete_unknown_user_404(client, superadmin_headers):
-    resp = await client.delete("/users/9999", headers=superadmin_headers)
+async def test_disable_unknown_user_404(client, superadmin_headers):
+    resp = await client.patch(
+        "/users/9999/status", json={"is_active": False}, headers=superadmin_headers
+    )
     assert resp.status_code == 404
     assert resp.json()["detail"] == "用户不存在"
 
 
-async def test_delete_requires_superadmin(client, default_user, auth_headers):
-    resp = await client.delete(f"/users/{default_user.id}", headers=auth_headers)
+async def test_disable_requires_superadmin(client, default_user, auth_headers):
+    resp = await client.patch(
+        f"/users/{default_user.id}/status",
+        json={"is_active": False},
+        headers=auth_headers,
+    )
     assert resp.status_code == 403
 
 
-async def test_delete_requires_auth(client, default_user):
-    resp = await client.delete(f"/users/{default_user.id}")
+async def test_disable_requires_auth(client, default_user):
+    resp = await client.patch(
+        f"/users/{default_user.id}/status", json={"is_active": False}
+    )
     assert resp.status_code == 401

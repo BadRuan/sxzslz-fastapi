@@ -43,7 +43,14 @@ from app.schema.file import (
 from app.schema.operation_log import OperationLogOut
 from app.schema.point import PointSummaryOut
 from app.schema.system import StorageOut
-from app.schema.user import BaseInfoOut, PasswordResetOut, UserCreate, UserOut
+from app.schema.user import (
+    BaseInfoOut,
+    PasswordResetOut,
+    UserCreate,
+    UserOut,
+    UserStatusOut,
+    UserStatusUpdate,
+)
 
 __all__ = [
     "ArticleBatchCategoryIn",
@@ -82,6 +89,8 @@ __all__ = [
     "UploadResult",
     "UserCreate",
     "UserOut",
+    "UserStatusOut",
+    "UserStatusUpdate",
     "decode_cursor",
     "encode_cursor",
     "page_response",

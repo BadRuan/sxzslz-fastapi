@@ -208,3 +208,96 @@ def _png_bytes(color=(0, 128, 255)) -> bytes:
     buf = io.BytesIO()
     Image.new("RGB", (8, 8), color).save(buf, format="PNG")
     return buf.getvalue()
+
+
+# ---------- Task 4：登录计分与账号停用 ----------
+
+
+async def _login(client, username: str, password: str = "test123"):
+    """走真实登录接口，返回响应对象"""
+    return await client.post(
+        "/auth/login", json={"username": username, "password": password}
+    )
+
+
+async def test_daily_login_awards_once(client, default_user):
+    """需求：每日登录 +2，同日重复登录不再加分"""
+    resp = await _login(client, "admin")
+    assert resp.status_code == 200
+    headers = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+    me = await client.get("/points/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["total_points"] == 2
+    assert me.json()["login_streak"] == 1
+
+    assert (await _login(client, "admin")).status_code == 200
+    me_again = await client.get("/points/me", headers=headers)
+    assert me_again.json()["total_points"] == 2
+
+
+async def test_login_streak_milestone(client, session, default_user):
+    """需求：连续登录第 7 天额外 +20（里程碑不乘质量系数）"""
+    default_user.last_login_date = date.today() - timedelta(days=1)
+    default_user.login_streak = 6
+    session.add(default_user)
+    await session.flush()
+
+    resp = await _login(client, "admin")
+    assert resp.status_code == 200
+    headers = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+    me = await client.get("/points/me", headers=headers)
+    assert me.json()["login_streak"] == 7
+    assert me.json()["total_points"] == 22
+
+
+async def test_inactive_login_rejected(client, session, default_user, auth_headers):
+    """需求：停用账户登录 403；停用前的旧 token 访问受保护接口 401"""
+    default_user.is_active = False
+    session.add(default_user)
+    await session.flush()
+
+    resp = await _login(client, "admin")
+    assert resp.status_code == 403
+    assert resp.json()["detail"] == "账号已停用"
+
+    me = await client.get("/auth/me", headers=auth_headers)
+    assert me.status_code == 401
+    assert me.json()["detail"] == "账号已停用"
+
+
+async def test_disable_and_enable_user(
+    client, default_user, superadmin, superadmin_headers, auth_headers
+):
+    """需求：超管停用/启用普通账户；超管账户与普通用户越权均 403"""
+    resp = await client.patch(
+        f"/users/{default_user.id}/status",
+        json={"is_active": False},
+        headers=superadmin_headers,
+    )
+    assert resp.status_code == 200
+    assert resp.json() == {"id": default_user.id, "is_active": False}
+
+    resp = await client.patch(
+        f"/users/{default_user.id}/status",
+        json={"is_active": True},
+        headers=superadmin_headers,
+    )
+    assert resp.status_code == 200
+    assert resp.json()["is_active"] is True
+
+    resp = await client.patch(
+        f"/users/{superadmin.id}/status",
+        json={"is_active": False},
+        headers=superadmin_headers,
+    )
+    assert resp.status_code == 403
+    assert resp.json()["detail"] == "不能停用超级管理员账户"
+
+    resp = await client.patch(
+        f"/users/{superadmin.id}/status",
+        json={"is_active": False},
+        headers=auth_headers,
+    )
+    assert resp.status_code == 403

@@ -5,7 +5,7 @@
 - 质量系数 Q 按动作发生时的赞/阅读量即时快照，不做历史回算
 """
 import math
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import List, Literal, Optional, Tuple
 
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -105,6 +105,34 @@ class PointService:
         await self.record_crud.add(record)
         await self.summary_crud.apply_delta(user_id, points)
         return record
+
+    async def on_login(self, user: User) -> None:
+        """每日登录 +2；连续登录天数与 7/30/100 天里程碑。
+
+        当天已登录直接返回（last_login_date 是当日），避免重复加分与重复累加 streak。
+        登录天数与里程碑都在这里落库，随请求事务一起提交。
+        """
+        today = date.today()
+        if user.last_login_date == today:
+            return
+        if user.last_login_date == today - timedelta(days=1):
+            user.login_streak += 1
+        else:
+            user.login_streak = 1
+        user.last_login_date = today
+        await self.award(
+            user.id, "daily_login", 2, dedup_key=f"daily_login:{today.isoformat()}"
+        )
+        for threshold, points in STREAK_MILESTONES:
+            if user.login_streak >= threshold:
+                # 幂等键带日期：同一天的重复登录只加一次，跨天可再次触发
+                await self.award(
+                    user.id,
+                    "login_streak_milestone",
+                    points,
+                    source="milestone",
+                    dedup_key=f"user:{user.id}:streak:{threshold}:{today.isoformat()}",
+                )
 
     async def summary_for(self, user_id: int) -> PointSummary:
         """取用户汇总（缺失时懒创建）"""
