@@ -60,6 +60,9 @@ async def get_optional_user(
     user = await session.get(User, user_id)
     if user is None:
         raise unauthorized("用户不存在")
+    if not user.is_active:
+        # 停用账户的旧 token 立即失效：所有受保护端点统一 401
+        raise unauthorized("账号已停用")
     return user
 
 

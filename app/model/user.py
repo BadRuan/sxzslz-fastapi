@@ -1,4 +1,5 @@
-from typing import TYPE_CHECKING, List
+from datetime import date
+from typing import TYPE_CHECKING, List, Optional
 from uuid import uuid4
 from sqlmodel import SQLModel, Field, Relationship
 from sqlalchemy.orm import foreign
@@ -28,6 +29,11 @@ class User(SQLModel, table=True):
     password: str = Field(nullable=False)
     # 超级管理员：可改任意文章（含作者/发布时间）、管理全部图片/文档；默认 False，存量用迁移脚本置 ruanfumin
     is_superuser: bool = Field(default=False)
+    # 停用账户：不能登录，已签发的 token 立即失效（鉴权层拦截）；迁移脚本对存量置 True
+    is_active: bool = Field(default=True)
+    # 最近一次登录日期（每日登录计分、连续登录里程碑用）与连续登录天数
+    last_login_date: Optional[date] = Field(default=None, nullable=True)
+    login_streak: int = Field(default=0)
 
     articles: List['Article'] = Relationship(
         back_populates="user",

@@ -12,7 +12,7 @@ from app.schema import (
     TokenOut,
     UserOut,
 )
-from app.service import UserService
+from app.service import PointService, UserService
 
 router = APIRouter()
 
@@ -26,6 +26,12 @@ async def login(data: LoginRequest, session: AsyncSession = Depends(get_session)
             detail="用户名或密码错误",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="账号已停用"
+        )
+    # 登录成功即计分（每日 +2、连续登录里程碑）
+    await PointService(session).on_login(user)
     return TokenOut(access_token=create_access_token(user.id))
 
 
