@@ -1505,6 +1505,58 @@ async function deleteDocument(slug) {
 | 5000 | 特约作者 |
 | 10000 | 社区元老 |
 
+### GET `/points/rules`（公开）
+
+积分规则的结构化返回，供前端渲染「规则说明」面板；匿名可访问。数值与后端计分常量同源，前端不要硬编码。
+
+```json
+{
+  "behaviors": [
+    {"action": "publish", "label": "发布文章", "points": 10, "daily_cap": null},
+    {"action": "receive_like", "label": "文章被点赞", "points": 5, "daily_cap": 200},
+    {"action": "receive_view", "label": "文章被阅读（每 5 次）", "points": 1, "daily_cap": 100},
+    {"action": "upload_image", "label": "上传图片", "points": 1, "daily_cap": null},
+    {"action": "upload_document", "label": "上传文档", "points": 3, "daily_cap": null},
+    {"action": "daily_login", "label": "每日首次登录", "points": 2, "daily_cap": 2}
+  ],
+  "milestones": {
+    "view": [{"threshold": 50, "points": 20}, {"threshold": 200, "points": 50},
+             {"threshold": 500, "points": 100}, {"threshold": 1000, "points": 300}],
+    "like": [{"threshold": 20, "points": 30}, {"threshold": 50, "points": 80},
+             {"threshold": 100, "points": 200}],
+    "publish": [{"threshold": 10, "points": 50}, {"threshold": 50, "points": 200},
+                {"threshold": 100, "points": 500}],
+    "streak": [{"threshold": 7, "points": 20}, {"threshold": 30, "points": 100},
+               {"threshold": 100, "points": 500}]
+  },
+  "levels": [
+    {"threshold": 0, "name": "见习作者"},
+    {"threshold": 100, "name": "撰稿人"},
+    {"threshold": 500, "name": "活跃作者"},
+    {"threshold": 2000, "name": "优质作者"},
+    {"threshold": 5000, "name": "特约作者"},
+    {"threshold": 10000, "name": "社区元老"}
+  ],
+  "quality": {
+    "formula": "Q = 1 + log10(1 + 2×点赞数 + 阅读数/5) / 10（封顶 2.0）",
+    "max": 2.0
+  }
+}
+```
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| behaviors | array | 行为分列表 |
+| behaviors[].action | string | 动作标识，与流水 `action` 对应 |
+| behaviors[].label | string | 展示文案 |
+| behaviors[].points | int | 基础分（被点赞/被阅读还要乘 Q） |
+| behaviors[].daily_cap | int \| null | 每日上限；`null` 表示不限 |
+| milestones | object | 四类里程碑：`view` 阅读量 / `like` 单篇获赞 / `publish` 累计发文 / `streak` 连续登录 |
+| milestones.*[] | array | 每项 `{threshold, points}`：达到阈值一次性加分，不乘 Q |
+| levels | array | 等级档位升序，每项 `{threshold, name}` |
+| quality.formula | string | 质量系数公式文案（直接展示） |
+| quality.max | float | 质量系数封顶值 |
+
 ### GET `/points/me`（需登录）
 
 我的积分概览。未登录 `401`。
@@ -1550,10 +1602,14 @@ async function deleteDocument(slug) {
 
 ### GET `/points/records`（需登录）
 
-我的积分流水，按时间倒序分页（分页约定同 [4. 分页约定](#4-分页约定)）。
+积分流水，按时间倒序分页（分页约定同 [4. 分页约定](#4-分页约定)）。
+
+- **普通用户**：恒为本人流水；传 `user_id` 会被忽略（不会越权看到他人）。
+- **超管**：不传 `user_id` 查全站，传了按该用户筛选。
 
 | 参数 | 类型 | 默认 | 说明 |
 |------|------|------|------|
+| user_id | int | — | 仅超管有效：查看指定用户；普通用户忽略 |
 | page | int | 1 | 页码 |
 | page_size | int | 20 | 每页条数（1–100） |
 
@@ -1562,6 +1618,7 @@ async function deleteDocument(slug) {
   "data": [
     {
       "id": 12,
+      "user_id": 1,
       "action": "receive_like",
       "source": "behavior",
       "base_points": 5,
@@ -1584,7 +1641,8 @@ async function deleteDocument(slug) {
 
 | 字段 | 说明 |
 |------|------|
-| action | 动作标识：`daily_login` / `publish` / `receive_like` / `receive_view` / `upload_image` / `upload_document` / `*_milestone` / `admin_adjust` |
+| user_id | 流水归属用户（超管看全站时用于区分） |
+| action | 动作标识：`daily_login` / `publish` / `receive_like` / `receive_view` / `upload_image` / `upload_document` / `*_milestone` / `admin_adjust` / `backfill` |
 | source | 来源：`behavior` 行为分 / `milestone` 里程碑 / `admin` 管理员调分 |
 | base_points / quality / points | 基础分 / 质量系数 / 实际入账分 |
 | article_id | 关联文章（无则 `null`） |
@@ -1634,6 +1692,21 @@ async function deleteDocument(slug) {
 | reason | string | ✓ | 调分原因，1–200 字 |
 
 成功 `201`：单条 `PointRecordOut`（`source` 为 `admin`，`action` 为 `admin_adjust`）。扣分不会把总分扣成负数（最低 0，日/月分按实际生效的变动计）。用户不存在 `404 用户不存在`。
+
+### 历史积分回填（一次性脚本）
+
+上线积分系统 v2 时，用 `scripts/backfill_points.py` 按当前文章阅读/点赞与上传量为存量用户补历史分。口径：
+
+- 回填分 = 文章分 + 上传分；文章分 = `Σ(10 + floor(阅读数/5) + 5×点赞数)`（仅未删文章），上传分 = 图片数 ×1 + 文档数 ×3；**Q=1，不计里程碑、日上限与连续登录**。
+- 每人一条 `point_record`：`action="backfill"`、`source="backfill"`，幂等键 `backfill:{user_id}`；已存在则跳过，回填 0 分不写流水。
+- **只加 `total_points`**，不动 `day_points` / `month_points`（历史分不属于今天/本月，避免首日榜被历史分淹没）。
+- 脚本结束打印「新建流水 N 条，本次计入 M 分」；可重复执行，不会重复加分。
+
+```bash
+uv run python scripts/backfill_points.py
+```
+
+若日后调整回填口径，脚本不会自动纠偏：需先删除该用户 `dedup_key=backfill:{user_id}` 的流水，再反向调整 `point_summary.total_points` 后重跑。
 
 ---
 

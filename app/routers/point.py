@@ -3,7 +3,7 @@
 读接口公开（用户主页积分、榜单），写接口仅超管（管理员调分）。
 """
 
-from typing import Literal
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -16,6 +16,7 @@ from app.schema import (
     PageResponse,
     PointAdjustRequest,
     PointRecordOut,
+    PointRulesOut,
     PointSummaryOut,
     RankingOut,
     UserProfilePointsOut,
@@ -24,6 +25,12 @@ from app.service.point import PointService
 from app.types import DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 
 router = APIRouter()
+
+
+@router.get("/rules", response_model=PointRulesOut)
+async def point_rules(session: AsyncSession = Depends(get_session)):
+    """公开积分规则：行为分值、里程碑、等级、质量系数"""
+    return PointService(session).rules()
 
 
 @router.get("/me", response_model=PointSummaryOut)
@@ -45,7 +52,10 @@ async def user_points(user_id: int, session: AsyncSession = Depends(get_session)
 
 
 @router.get("/records", response_model=PageResponse[PointRecordOut])
-async def list_my_records(
+async def list_records(
+    user_id: Optional[int] = Query(
+        default=None, description="超管查看指定用户；普通用户忽略"
+    ),
     page: int = Query(default=DEFAULT_PAGE, ge=1, description="页码，从 1 开始"),
     page_size: int = Query(
         default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE, description="每页条数"
@@ -53,8 +63,10 @@ async def list_my_records(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """我的积分流水（时间倒序分页）"""
-    return await PointService(session).records(current_user.id, page, page_size)
+    """积分流水：普通用户恒为本人，超管可看全站或按用户筛选"""
+    if not current_user.is_superuser:
+        user_id = current_user.id
+    return await PointService(session).records(user_id, page, page_size)
 
 
 @router.get("/ranking", response_model=RankingOut)

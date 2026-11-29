@@ -6,7 +6,7 @@
 """
 import math
 from datetime import date, datetime, time, timedelta
-from typing import List, Literal, Optional, Tuple
+from typing import Dict, List, Literal, Optional, Tuple
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -15,10 +15,18 @@ from app.dao.user import UserCrud
 from app.model import PointRecord, PointSummary, User
 from app.schema.common import PageResponse, page_response
 from app.schema.point import (
+    BackfillItemOut,
+    BackfillReportOut,
     PointRecordOut,
+    PointRulesOut,
     PointSummaryOut,
     RankingItemOut,
     RankingOut,
+    RuleBehaviorOut,
+    RuleLevelOut,
+    RuleMilestoneOut,
+    RuleMilestonesOut,
+    RuleQualityOut,
     UserProfilePointsOut,
 )
 from app.service.operation_log import OperationService
@@ -38,6 +46,22 @@ VIEW_MILESTONES: List[Tuple[int, int]] = [(50, 20), (200, 50), (500, 100), (1000
 LIKE_MILESTONES: List[Tuple[int, int]] = [(20, 30), (50, 80), (100, 200)]
 PUBLISH_MILESTONES: List[Tuple[int, int]] = [(10, 50), (50, 200), (100, 500)]
 STREAK_MILESTONES: List[Tuple[int, int]] = [(7, 20), (30, 100), (100, 500)]
+
+# 展示用行为分规则（动作, 文案, 基础分, 每日上限）；与 actual 计分常量保持一致
+BEHAVIORS: List[Tuple[str, str, int, Optional[int]]] = [
+    ("publish", "发布文章", 10, None),
+    ("receive_like", "文章被点赞", 5, 200),
+    ("receive_view", "文章被阅读（每 5 次）", 1, 100),
+    ("upload_image", "上传图片", 1, None),
+    ("upload_document", "上传文档", 3, None),
+    ("daily_login", "每日首次登录", 2, 2),
+]
+QUALITY_FORMULA = "Q = 1 + log10(1 + 2×点赞数 + 阅读数/5) / 10（封顶 2.0）"
+
+
+def _to_milestones(items: List[Tuple[int, int]]) -> List[RuleMilestoneOut]:
+    """把 (阈值, 分值) 常量转成响应模型"""
+    return [RuleMilestoneOut(threshold=threshold, points=points) for threshold, points in items]
 
 
 def quality_factor(like_count: int, view_count: int) -> float:
@@ -72,6 +96,25 @@ class PointService:
         self.session = session
         self.record_crud = PointCrud(session)
         self.summary_crud = PointSummaryCrud(session)
+
+    def rules(self) -> PointRulesOut:
+        """积分规则（纯装配，无 IO）：行为分、里程碑、等级、质量系数"""
+        return PointRulesOut(
+            behaviors=[
+                RuleBehaviorOut(action=action, label=label, points=points, daily_cap=daily_cap)
+                for action, label, points, daily_cap in BEHAVIORS
+            ],
+            milestones=RuleMilestonesOut(
+                view=_to_milestones(VIEW_MILESTONES),
+                like=_to_milestones(LIKE_MILESTONES),
+                publish=_to_milestones(PUBLISH_MILESTONES),
+                streak=_to_milestones(STREAK_MILESTONES),
+            ),
+            levels=[
+                RuleLevelOut(threshold=threshold, name=name) for threshold, name in LEVELS
+            ],
+            quality=RuleQualityOut(formula=QUALITY_FORMULA, max=2.0),
+        )
 
     async def award(
         self,
@@ -256,6 +299,62 @@ class PointService:
         else:
             await self.award(user_id, "upload_document", 3)
 
+    async def backfill(self) -> BackfillReportOut:
+        """按当前数据快照一次性回填历史积分（Q=1、仅基础行为分、不计里程碑/日上限）
+
+        幂等：每人一条 dedup_key=backfill:{user_id} 的流水；已存在或得分为 0 时跳过。
+        只用 add_total_only 累加总分，不污染当日/当月分值。
+        """
+        counters: Dict[int, List[Tuple[int, int]]] = {}
+        for user_id, views, likes in await self.record_crud.list_live_article_counters():
+            counters.setdefault(user_id, []).append((views, likes))
+        images = await self.record_crud.count_uploads_by_user("image")
+        documents = await self.record_crud.count_uploads_by_user("document")
+        users = await UserCrud(self.session).get_all()
+        items: List[BackfillItemOut] = []
+        created = 0
+        for user in users:
+            rows = counters.get(user.id, [])
+            article_points = sum(10 + v // 5 + 5 * l for v, l in rows)
+            image_count, document_count = images.get(user.id, 0), documents.get(user.id, 0)
+            upload_points = image_count + document_count * 3
+            points = article_points + upload_points
+            skipped = points <= 0 or await self.record_crud.exists_dedup(f"backfill:{user.id}")
+            if not skipped:
+                await self.record_crud.add(
+                    PointRecord(
+                        user_id=user.id,
+                        action="backfill",
+                        source="backfill",
+                        base_points=points,
+                        points=points,
+                        quality=1.0,
+                        reason="历史数据回填（Q=1，仅基础行为分）",
+                        dedup_key=f"backfill:{user.id}",
+                    )
+                )
+                await self.summary_crud.add_total_only(user.id, points)
+                created += 1
+            items.append(
+                BackfillItemOut(
+                    user_id=user.id,
+                    nickname=user.nickname,
+                    articles=len(rows),
+                    article_points=article_points,
+                    images=image_count,
+                    documents=document_count,
+                    upload_points=upload_points,
+                    points=points,
+                    skipped=skipped,
+                )
+            )
+        items.sort(key=lambda item: item.points, reverse=True)
+        return BackfillReportOut(
+            items=items,
+            created=created,
+            total_points=sum(item.points for item in items if not item.skipped),
+        )
+
     async def profile_of(self, user_id: int) -> Optional[UserProfilePointsOut]:
         """他人积分概览；用户不存在返回 None（由路由转 404）"""
         user = await UserCrud(self.session).get_by_id(user_id)
@@ -273,9 +372,9 @@ class PointService:
         )
 
     async def records(
-        self, user_id: int, page: int, page_size: int
+        self, user_id: Optional[int], page: int, page_size: int
     ) -> PageResponse[PointRecordOut]:
-        """分页查询本人积分流水（时间倒序）"""
+        """分页查询积分流水（时间倒序）；user_id 为 None 时查全站"""
         rows, total = await self.record_crud.list_records(user_id, page, page_size)
         data = [PointRecordOut.model_validate(row) for row in rows]
         return page_response(data, total, page, page_size)
