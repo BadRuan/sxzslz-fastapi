@@ -1496,14 +1496,16 @@ async function deleteDocument(slug) {
 
 **等级**（按累计积分）：
 
-| 累计积分 | 等级名 |
-|----------|--------|
-| 0 | 见习作者 |
-| 100 | 撰稿人 |
-| 500 | 活跃作者 |
-| 2000 | 优质作者 |
-| 5000 | 特约作者 |
-| 10000 | 社区元老 |
+| 等级 | 累计积分门槛 | 等级名 |
+|------|--------------|--------|
+| Lv1 | 0 | 见习作者 |
+| Lv2 | 100 | 撰稿人 |
+| Lv3 | 500 | 活跃作者 |
+| Lv4 | 2000 | 优质作者 |
+| Lv5 | 5000 | 特约作者 |
+| Lv6 | 10000 | 社区元老 |
+
+接口返回的 `level` 是本表的**等级序号 1–6**（可直接渲染 `Lv{{ level }}`），`level_points` 是当前等级的门槛积分（满级为最高档 10000）。
 
 ### GET `/points/rules`（公开）
 
@@ -1553,7 +1555,7 @@ async function deleteDocument(slug) {
 | behaviors[].daily_cap | int \| null | 每日上限；`null` 表示不限 |
 | milestones | object | 四类里程碑：`view` 阅读量 / `like` 单篇获赞 / `publish` 累计发文 / `streak` 连续登录 |
 | milestones.*[] | array | 每项 `{threshold, points}`：达到阈值一次性加分，不乘 Q |
-| levels | array | 等级档位升序，每项 `{threshold, name}` |
+| levels | array | 等级档位升序，每项 `{threshold, name}`；数组下标 + 1 即 `level` 序号（Lv1–Lv6） |
 | quality.formula | string | 质量系数公式文案（直接展示） |
 | quality.max | float | 质量系数封顶值 |
 
@@ -1566,8 +1568,9 @@ async function deleteDocument(slug) {
   "total_points": 137,
   "day_points": 11,
   "month_points": 137,
-  "level": 100,
+  "level": 2,
   "level_name": "撰稿人",
+  "level_points": 100,
   "next_level_points": 500,
   "login_streak": 3,
   "today_points": 11
@@ -1579,9 +1582,10 @@ async function deleteDocument(slug) {
 | total_points | int | 累计总积分 |
 | day_points | int | 当日积分（跨天自动归零） |
 | month_points | int | 当月积分（跨月自动归零） |
-| level | int | 当前等级下界（0/100/500/…） |
+| level | int | 等级序号 1–6（可直接渲染 `Lv{{ level }}`） |
 | level_name | string | 等级名 |
-| next_level_points | int \| null | 下一等级所需累计积分；已满级为 `null` |
+| level_points | int | 当前等级门槛积分（满级为最高档 10000） |
+| next_level_points | int \| null | 下一等级门槛积分；已满级为 `null` |
 | login_streak | int | 连续登录天数 |
 | today_points | int | 今日新增积分（与 `day_points` 同口径，保留给旧前端） |
 
@@ -1595,9 +1599,13 @@ async function deleteDocument(slug) {
   "nickname": "张三",
   "slug": "a1b2c3d4e5f6",
   "total_points": 137,
-  "level": 100,
-  "level_name": "撰稿人"
+  "level": 2,
+  "level_name": "撰稿人",
+  "level_points": 100
 }
+```
+
+`level` 为 1–6 序号，`level_points` 为当前档门槛积分（同 `/points/me`）。
 ```
 
 ### GET `/points/records`（需登录）
@@ -1668,8 +1676,9 @@ async function deleteDocument(slug) {
       "nickname": "超管",
       "slug": "f6e5d4c3b2a1",
       "points": 500,
-      "level": 500,
-      "level_name": "活跃作者"
+      "level": 3,
+      "level_name": "活跃作者",
+      "level_points": 500
     }
   ]
 }
