@@ -263,13 +263,58 @@ Content-Type: application/json
 
 **失败**：`403 不能重置超级管理员密码`；`404 用户不存在`；`403` 非超管。
 
-### DELETE `/users/{id}`
+### PATCH `/users/{id}/status`
 
-删除**普通账户**，**仅超管**。**硬删除**：账户行删除后无法登录（已签发 token 也会因「用户不存在」失效）。
+停用/启用**普通账户**，**仅超管**。**不再物理删除账户**：停用后账户行、已发文章、图片/文档与作者关联全部保留，只是不能登录（`403 账号已停用`），停用前签发的 token 也会被鉴权层拒绝（`401 账号已停用`）。
 
-> 该账户已发布的文章、已上传的图片/文档**保留**，`user` 关联变为 `null`（无数据库外键）；如需清理内容请先单独删除。
+**请求** `{"is_active": false}`。
 
-**响应** `204` 空。**失败**：`403 不能删除超级管理员账户`；`404 用户不存在`；`403` 非超管。
+**响应** `200`：`{"id": 3, "is_active": false}`。**失败**：`403 不能停用超级管理员账户`；`404 用户不存在`；`403` 非超管。
+
+---
+
+## 积分模块 `/points`
+
+行为积分实时写入，服务端计分、前端只读；规则由 `GET /points/rules` 结构化下发，前端不要硬编码。
+
+| 行为 | 基础分 | 日上限 |
+|------|--------|--------|
+| 发布文章 | +10 | 不限 |
+| 文章被点赞 | +5 | 200 |
+| 文章被阅读（每 5 次） | +1 | 100 |
+| 上传图片 / 文档 | +1 / +3 | 不限 |
+| 每日首次登录 | +2 | — |
+
+实际得分 = `round(基础分 × Q)`，`Q = min(2, 1 + log10(1 + 2×赞 + 阅读/5) / 10)`；里程碑（单篇阅读 50/200/500/1000、单篇获赞 20/50/100、累计发文 10/50/100、连续登录 7/30/100 天）与管理员调分不乘 Q。等级 `Lv1–Lv6`（0 / 100 / 500 / 2000 / 5000 / 10000），接口返回 `level` 为 1–6 序号、`level_points` 为当前档门槛积分。
+
+- 计分入口：发文、点赞、阅读（`view_count % 5 == 0`）、上传的**新建**分支（去重命中不计分）、登录。
+- 幂等：`point_record.dedup_key` 唯一键（如 `publish:{article_id}`、`daily_login:{日期}`）。
+- 汇总：`point_summary` 的日/月分在读时按 `day_key`/`month_key` 懒归零；总分截断 ≥ 0。
+- 管理员调分写 `source=admin` 流水 + 同步汇总 + 操作日志。
+
+### GET `/points/rules`
+
+公开。返回 `{behaviors, milestones:{view,like,publish,streak}, levels:[{threshold,name}], quality:{formula,max}}`。
+
+### GET `/points/me`
+
+当前用户积分档案（总/日/月分、等级、下一档差额、连续登录天数）。
+
+### GET `/points/users/{user_id}`
+
+公开。任意用户的 `{user_id, nickname, slug, total_points, level, level_name, level_points}`，不存在 → 404。
+
+### GET `/points/records`
+
+需登录。分页查询流水（`page` / `page_size`）；普通用户恒为本人（传 `user_id` 被忽略），超管可指定 `user_id` 或全站。
+
+### GET `/points/ranking?period=day|month|total&limit=1..100`
+
+公开。榜单按分值倒序，`items[].rank` 由返回顺序编号；无缓存，实时查询。
+
+### POST `/points/adjust`
+
+仅超管。请求 `{user_id, points, reason}`（`points` 非 0、`reason` 1–200 字），写 `source=admin` 流水并同步汇总，返回 `201`。
 
 ---
 
@@ -283,6 +328,12 @@ Content-Type: application/json
 | POST | `/users/` | ✓ | 创建普通账户（仅超管，密码缺省 abc123） | `UserOut` |
 | POST | `/users/{id}/reset-password` | ✓ | 重置普通账户密码为 abc123（仅超管） | `{"detail": ...}` |
 | PATCH | `/users/{id}/status` | ✓ | 停用/启用普通账户（仅超管，内容保留） | 200 `{id, is_active}` |
+| GET | `/points/rules` | ✗ | 积分规则（行为/里程碑/等级/质量系数，前端勿硬编码） | `PointRulesOut` |
+| GET | `/points/me` | ✓ | 我的积分档案（总/日/月分、等级、下一档差额、连续登录） | `PointSummaryOut` |
+| GET | `/points/users/{user_id}` | ✗ | 指定用户积分档案（作者主页用） | `UserProfilePointsOut` |
+| GET | `/points/records` | ✓ | 积分流水分页（普通恒本人；超管可指定 user_id 或全站） | `PageResponse[PointRecordOut]` |
+| GET | `/points/ranking` | ✗ | 日/月/总榜（`period=day\|month\|total`，`limit` 1–100） | `RankingOut` |
+| POST | `/points/adjust` | ✓ | 管理员调分（仅超管，分非 0、原因必填） | `PointRecordOut` |
 | GET | `/logs/` | ✓ | 操作日志分页查询（超管查全量可按 operator_id 过滤；普通用户只看本人） | `PageResponse[OperationLogOut]` |
 | GET | `/base/` | ✗ | 首页基础信息（分类树 + 用户列表） | `BaseInfoOut` |
 | GET | `/base/storage` | ✓ | 站点容量（磁盘用量 + uploads 占用） | `StorageOut` |
@@ -1159,6 +1210,25 @@ files: <二进制文件2>
 | client_ip | string \| null | 客户端 IP |
 | user_agent | string \| null | User-Agent |
 
+### PointSummaryOut
+
+`GET /points/me`：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| total_points / day_points / month_points | int | 累计 / 当日 / 当月积分 |
+| level | int | 等级序号 1–6 |
+| level_name | string | 等级名称（见习作者…社区元老） |
+| level_points | int | 当前等级门槛积分 |
+| next_level_points | int \| null | 下一档门槛；满级为 `null` |
+| login_streak | int | 连续登录天数 |
+| today_points | int | 今日得分（与 day_points 同口径） |
+
+### PointRecordOut / RankingOut
+
+- `PointRecordOut`：积分流水 `{id, user_id, action, source, base_points, quality, points, article_id, operator_id, reason, dedup_key, create_at}`；`source` 为 `behavior` / `milestone` / `admin` / `backfill`。
+- `RankingOut`：`{period, items:[{rank, user_id, nickname, slug, points, level, level_name, level_points}]}`。
+
 ---
 
 ## 项目结构
@@ -1174,7 +1244,7 @@ app/
 ├── service/             # 业务层：校验、分页组装（page_response）
 │   └── file.py          # BaseFileService：图片/文档上传共用基类（白名单→分块落盘→后处理→写库，批量整批原子）
 ├── dao/                 # 数据层：SQLModel 查询，只 flush 不 commit
-├── model/               # 表模型（Category / Article / Image / Document / User）
+├── model/               # 表模型（Category / Article / Image / Document / User / PointRecord / PointSummary）
 ├── schema/              # 请求 / 响应 Pydantic 模型（按领域分文件）
 ├── types.py             # 跨层共享常量：403 文案、分页页码/页大小阈值
 ├── settings.py          # .env 配置、上传目录、MIME 白名单
@@ -1207,6 +1277,15 @@ ALTER TABLE image ALTER COLUMN user_id DROP DEFAULT;
 ```
 
 `user_id` 为业务层关联（无数据库外键），**必填、无默认值**——上传接口自动写入当前登录用户 id。
+
+积分系统的表与列（`user.is_active` / `last_login_date` / `login_streak`、`point_record`、`point_summary`）同样需要在存量库补 DDL；脚本幂等、可重复执行，**执行前先确认目标库**：
+
+```bash
+uv run python scripts/migrate_add_points_system.py        # 建表 + 补 user 三列 + 为存量用户建 0 分汇总行
+uv run python scripts/backfill_points.py                  # 一次性回填历史积分（Q=1，仅基础行为分）
+```
+
+`backfill_points.py` 每人写一条 `action=backfill` / `source=backfill` 流水（幂等键 `backfill:{user_id}`），只加 `total_points`、不动日/月分，0 分不写；改口径需先删该流水、反向调总分后重跑。
 
 ---
 
