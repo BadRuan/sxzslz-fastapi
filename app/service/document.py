@@ -1,5 +1,5 @@
 from os import path, remove
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import UploadFile
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -37,6 +37,7 @@ def ensure_document_type(content_type: str | None, filename: str | None = None) 
 
 
 class DocumentService(BaseFileService[Document]):
+    POINT_KIND: Literal["image", "document"] = "document"
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
         super().__init__(

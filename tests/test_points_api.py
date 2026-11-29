@@ -105,3 +105,106 @@ async def test_summary_lazy_reset(session, default_user):
     assert updated.month_points == 5
     assert updated.day_key == today.isoformat()
     assert updated.month_key == today.isoformat()[:7]
+
+
+async def test_publish_article_awards_10(client, auth_headers):
+    """发布文章 → 作者 +10；同一篇重放不会重复计分（dedup_key=publish:{id}）"""
+    resp = await client.post(
+        "/articles/", json={"title": "积分文章", "content": "正文"}, headers=auth_headers
+    )
+    assert resp.status_code == 201
+
+    me = await client.get("/points/me", headers=auth_headers)
+    assert me.status_code == 200
+    assert me.json()["total_points"] == 10
+
+
+async def test_like_awards_author(client, auth_headers):
+    """被点赞 → 作者 +round(5*Q)，Q 取点赞后的赞数（这里 like=1, view=0）"""
+    from app.service.point import quality_factor
+
+    resp = await client.post(
+        "/articles/", json={"title": "点赞文章", "content": "正文"}, headers=auth_headers
+    )
+    slug = resp.json()["slug"]
+
+    liked = await client.post(f"/articles/{slug}/like")
+    assert liked.status_code == 200
+
+    me = await client.get("/points/me", headers=auth_headers)
+    assert me.json()["total_points"] == 10 + max(1, round(5 * quality_factor(1, 0)))
+
+
+async def test_view_every_5_awards(client, auth_headers):
+    """每满 5 次阅读给作者 +1；第 5 次与第 10 次各加一次"""
+    resp = await client.post(
+        "/articles/", json={"title": "阅读文章", "content": "正文"}, headers=auth_headers
+    )
+    slug = resp.json()["slug"]
+
+    for _ in range(4):
+        assert (await client.get(f"/articles/{slug}")).status_code == 200
+    me = await client.get("/points/me", headers=auth_headers)
+    assert me.json()["total_points"] == 10
+
+    assert (await client.get(f"/articles/{slug}")).status_code == 200
+    me = await client.get("/points/me", headers=auth_headers)
+    assert me.json()["total_points"] == 11
+
+    for _ in range(5):
+        assert (await client.get(f"/articles/{slug}")).status_code == 200
+    me = await client.get("/points/me", headers=auth_headers)
+    assert me.json()["total_points"] == 12
+
+
+async def test_upload_image_and_document(client, auth_headers, tmp_path, monkeypatch):
+    """图片 +1、文档 +3；同样内容的图片第二次上传命中 dedup 不再加分"""
+    from app.service import document as document_service_module
+    from app.service import image as image_service_module
+    from app.settings import UploadDir
+    from app.utils import genwebp
+
+    raw, preview, docs = tmp_path / "raw", tmp_path / "preview", tmp_path / "doc"
+    raw.mkdir()
+    preview.mkdir()
+    docs.mkdir()
+    stub = UploadDir(
+        image_raw=str(raw), image_preview=str(preview), document=str(docs)
+    )
+    monkeypatch.setattr(image_service_module, "upload_dir", stub)
+    monkeypatch.setattr(genwebp, "upload_dir", stub)
+    monkeypatch.setattr(document_service_module, "upload_dir", stub)
+
+    png = _png_bytes()
+    first = await client.post(
+        "/image/", files={"file": ("a.png", png, "image/png")}, headers=auth_headers
+    )
+    assert first.status_code == 200
+    me = await client.get("/points/me", headers=auth_headers)
+    assert me.json()["total_points"] == 1
+
+    dup = await client.post(
+        "/image/", files={"file": ("b.png", png, "image/png")}, headers=auth_headers
+    )
+    assert dup.status_code == 200
+    assert dup.json()["slug"] == first.json()["slug"]
+    me = await client.get("/points/me", headers=auth_headers)
+    assert me.json()["total_points"] == 1
+
+    doc = await client.post(
+        "/document/", files={"file": ("a.txt", b"hello", "text/plain")}, headers=auth_headers
+    )
+    assert doc.status_code == 200
+    me = await client.get("/points/me", headers=auth_headers)
+    assert me.json()["total_points"] == 4
+
+
+def _png_bytes(color=(0, 128, 255)) -> bytes:
+    """生成一张 8x8 PNG，用于上传去重用例"""
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), color).save(buf, format="PNG")
+    return buf.getvalue()

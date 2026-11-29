@@ -1,5 +1,5 @@
 from os import path, remove
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import UploadFile
 from PIL import UnidentifiedImageError
@@ -26,6 +26,7 @@ def ensure_image_type(content_type: str | None) -> None:
 
 
 class ImageService(BaseFileService[Image]):
+    POINT_KIND: Literal["image", "document"] = "image"
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
         super().__init__(

@@ -22,6 +22,7 @@ from app.schema import (
 )
 from app.settings import settings
 from app.service.operation_log import OperationService
+from app.service.point import PointService
 from app.types import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 from app.utils.search import build_snippet, matched_fields, split_terms
 
@@ -63,6 +64,7 @@ class ArticleService:
             client_ip=client_ip,
             user_agent=user_agent,
         )
+        await PointService(self.session).on_article_published(article.user_id, article.id)
         return ArticleDetailOut.model_validate(article)
 
     async def list_paginated(
@@ -190,6 +192,9 @@ class ArticleService:
         out = ArticleDetailOut.model_validate(article)
         # ORM 实例未感知裸 UPDATE，用自增后的计数覆盖
         out.view_count = view_count
+        await PointService(self.session).on_view(
+            article.user_id, article.id, view_count, article.like_count
+        )
         return out
 
     async def update(
@@ -279,7 +284,16 @@ class ArticleService:
 
     async def like(self, slug: str) -> Optional[int]:
         """匿名点赞，返回自增后的 like_count；文章不存在返回 None"""
-        return await self.crud.increment_like(slug)
+        article = await self.crud.get_by_slug(slug)
+        if article is None:
+            return None
+        like_count = await self.crud.increment_like(slug)
+        if like_count is None:
+            return None
+        await PointService(self.session).on_like(
+            article.user_id, article.id, like_count, article.view_count
+        )
+        return like_count
 
     @staticmethod
     def _stats_window(current_user: User) -> tuple[ArticleStatsScope, str, datetime, Optional[int]]:

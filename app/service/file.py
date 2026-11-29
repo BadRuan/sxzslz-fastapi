@@ -26,6 +26,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.dao.file import FileCrud
 from app.errors import ServiceError
+from app.service.point import PointService
 from app.settings import settings, upload_dir
 from app.utils import (
     FileTooLargeError,
@@ -56,6 +57,9 @@ def _md5_file(filepath: str) -> str:
 
 
 class BaseFileService(Generic[ModelT]):
+    # 计分动作类型；子类覆盖为 "image"（+1 分）或保持 "document"（+3 分）
+    POINT_KIND: Literal["image", "document"] = "document"
+
     def __init__(
         self,
         crud: FileCrud[ModelT],
@@ -120,6 +124,8 @@ class BaseFileService(Generic[ModelT]):
             user_id=user_id,
             md5=result.md5,
         )
+        # 仅新建记录计分：上面的 dedup_hit 分支已提前 return，重复文件不加分
+        await PointService(self.crud.session).on_file_uploaded(user_id, self.POINT_KIND)
         return await self.crud.get_by_slug(slugname)
 
     # ---------- 共用模板：add_many（整批原子） ----------

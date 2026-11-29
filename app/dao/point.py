@@ -5,7 +5,7 @@ from typing import List, Literal, Optional, Tuple
 from sqlmodel import desc, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.model import PointRecord, PointSummary, User
+from app.model import Article, PointRecord, PointSummary, User
 
 
 class PointCrud:
@@ -31,6 +31,13 @@ class PointCrud:
             PointRecord.user_id == user_id,
             PointRecord.action == action,
             PointRecord.create_at >= since,
+        )
+        return int((await self.session.exec(stmt)).one())
+
+    async def count_published_by_user(self, user_id: int) -> int:
+        """作者未删文章数（累计发文里程碑用）"""
+        stmt = select(func.count()).where(
+            Article.user_id == user_id, Article.is_deleted == False  # noqa: E712
         )
         return int((await self.session.exec(stmt)).one())
 

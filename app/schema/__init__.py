@@ -41,6 +41,7 @@ from app.schema.file import (
     UploadResult,
 )
 from app.schema.operation_log import OperationLogOut
+from app.schema.point import PointSummaryOut
 from app.schema.system import StorageOut
 from app.schema.user import BaseInfoOut, PasswordResetOut, UserCreate, UserOut
 
@@ -70,6 +71,7 @@ __all__ = [
     "ImageUpdate",
     "LoginRequest",
     "OperationLogOut",
+    "PointSummaryOut",
     "PageResponse",
     "PasswordChangeOut",
     "PasswordChangeRequest",

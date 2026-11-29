@@ -11,7 +11,8 @@ from typing import List, Literal, Optional, Tuple
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.dao.point import PointCrud, PointSummaryCrud
-from app.model import PointRecord, PointSummary
+from app.model import PointRecord, PointSummary, User
+from app.schema.point import PointSummaryOut
 
 # 等级阈值（累计积分下界, 名称）；最高档没有下一档
 LEVELS: List[Tuple[int, str]] = [
@@ -22,6 +23,12 @@ LEVELS: List[Tuple[int, str]] = [
     (5000, "特约作者"),
     (10000, "社区元老"),
 ]
+
+# 里程碑（阈值, 分值）；里程碑不乘质量系数
+VIEW_MILESTONES: List[Tuple[int, int]] = [(50, 20), (200, 50), (500, 100), (1000, 300)]
+LIKE_MILESTONES: List[Tuple[int, int]] = [(20, 30), (50, 80), (100, 200)]
+PUBLISH_MILESTONES: List[Tuple[int, int]] = [(10, 50), (50, 200), (100, 500)]
+STREAK_MILESTONES: List[Tuple[int, int]] = [(7, 20), (30, 100), (100, 500)]
 
 
 def quality_factor(like_count: int, view_count: int) -> float:
@@ -102,3 +109,103 @@ class PointService:
     async def summary_for(self, user_id: int) -> PointSummary:
         """取用户汇总（缺失时懒创建）"""
         return await self.summary_crud.ensure(user_id)
+
+    async def summary(self, user: User) -> PointSummaryOut:
+        """我的积分概览：总/日/月分、等级、下一等级、连续登录天数"""
+        summary = await self.summary_crud.ensure(user.id)
+        level, level_name, next_points = level_of(summary.total_points)
+        return PointSummaryOut(
+            total_points=summary.total_points,
+            day_points=summary.day_points,
+            month_points=summary.month_points,
+            level=level,
+            level_name=level_name,
+            next_level_points=next_points,
+            login_streak=user.login_streak,
+            # 与 day_points 同口径：当日所有得分（含里程碑与调分）都由 apply_delta 计入日累计
+            today_points=summary.day_points,
+        )
+
+    async def on_article_published(self, user_id: int, article_id: int) -> None:
+        """发布文章 +10；并检查累计发文里程碑（按未删文章数）"""
+        await self.award(
+            user_id,
+            "publish",
+            10,
+            article_id=article_id,
+            dedup_key=f"publish:{article_id}",
+        )
+        count = await self.record_crud.count_published_by_user(user_id)
+        for threshold, points in PUBLISH_MILESTONES:
+            if count >= threshold:
+                await self.award(
+                    user_id,
+                    "publish_milestone",
+                    points,
+                    source="milestone",
+                    dedup_key=f"user:{user_id}:publish:{threshold}",
+                )
+
+    async def on_like(
+        self, user_id: int, article_id: int, like_count: int, view_count: int
+    ) -> None:
+        """文章被点赞 +5×Q（200/日）；并检查单篇获赞里程碑"""
+        quality = quality_factor(like_count, view_count)
+        await self.award(
+            user_id,
+            "receive_like",
+            5,
+            article_id=article_id,
+            quality=quality,
+            daily_cap=200,
+            daily_actions=["receive_like"],
+        )
+        for threshold, points in LIKE_MILESTONES:
+            if like_count >= threshold:
+                await self.award(
+                    user_id,
+                    "like_milestone",
+                    points,
+                    source="milestone",
+                    article_id=article_id,
+                    dedup_key=f"article:{article_id}:like:{threshold}",
+                )
+
+    async def on_view(
+        self, user_id: int, article_id: int, view_count: int, like_count: int
+    ) -> None:
+        """阅读每满 5 次 +1×Q（100/日）；并检查单篇阅读里程碑"""
+        if view_count % 5 == 0:
+            quality = quality_factor(like_count, view_count)
+            # 幂等键含精确 view_count：并发自增命中同一个 n 时只计一次
+            await self.award(
+                user_id,
+                "receive_view",
+                1,
+                article_id=article_id,
+                dedup_key=f"article:{article_id}:view:{view_count}",
+                quality=quality,
+                daily_cap=100,
+                daily_actions=["receive_view"],
+            )
+        for threshold, points in VIEW_MILESTONES:
+            if view_count >= threshold:
+                # 幂等键加 _milestone 前缀，避免与「第 50/200/500/1000 次阅读」的
+                # 行为分键（article:{id}:view:{n}）在阈值处撞车而漏记里程碑
+                await self.award(
+                    user_id,
+                    "view_milestone",
+                    points,
+                    source="milestone",
+                    article_id=article_id,
+                    dedup_key=f"article:{article_id}:view_milestone:{threshold}",
+                )
+
+    async def on_file_uploaded(
+        self, user_id: int, kind: Literal["image", "document"]
+    ) -> None:
+        """上传图片 +1、文档 +3（仅新建记录时调用，去重命中不计分）"""
+        if kind == "image":
+            await self.award(user_id, "upload_image", 1)
+        else:
+            await self.award(user_id, "upload_document", 3)
