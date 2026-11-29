@@ -16,6 +16,7 @@ from app.schema import (
     PageResponse,
     PointAdjustRequest,
     PointRecordOut,
+    PointRulesOut,
     PointSummaryOut,
     RankingOut,
     UserProfilePointsOut,
@@ -24,6 +25,12 @@ from app.service.point import PointService
 from app.types import DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 
 router = APIRouter()
+
+
+@router.get("/rules", response_model=PointRulesOut)
+async def point_rules(session: AsyncSession = Depends(get_session)):
+    """公开积分规则：行为分值、里程碑、等级、质量系数"""
+    return PointService(session).rules()
 
 
 @router.get("/me", response_model=PointSummaryOut)

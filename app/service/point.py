@@ -16,9 +16,15 @@ from app.model import PointRecord, PointSummary, User
 from app.schema.common import PageResponse, page_response
 from app.schema.point import (
     PointRecordOut,
+    PointRulesOut,
     PointSummaryOut,
     RankingItemOut,
     RankingOut,
+    RuleBehaviorOut,
+    RuleLevelOut,
+    RuleMilestoneOut,
+    RuleMilestonesOut,
+    RuleQualityOut,
     UserProfilePointsOut,
 )
 from app.service.operation_log import OperationService
@@ -38,6 +44,22 @@ VIEW_MILESTONES: List[Tuple[int, int]] = [(50, 20), (200, 50), (500, 100), (1000
 LIKE_MILESTONES: List[Tuple[int, int]] = [(20, 30), (50, 80), (100, 200)]
 PUBLISH_MILESTONES: List[Tuple[int, int]] = [(10, 50), (50, 200), (100, 500)]
 STREAK_MILESTONES: List[Tuple[int, int]] = [(7, 20), (30, 100), (100, 500)]
+
+# 展示用行为分规则（动作, 文案, 基础分, 每日上限）；与 actual 计分常量保持一致
+BEHAVIORS: List[Tuple[str, str, int, Optional[int]]] = [
+    ("publish", "发布文章", 10, None),
+    ("receive_like", "文章被点赞", 5, 200),
+    ("receive_view", "文章被阅读（每 5 次）", 1, 100),
+    ("upload_image", "上传图片", 1, None),
+    ("upload_document", "上传文档", 3, None),
+    ("daily_login", "每日首次登录", 2, 2),
+]
+QUALITY_FORMULA = "Q = 1 + log10(1 + 2×点赞数 + 阅读数/5) / 10（封顶 2.0）"
+
+
+def _to_milestones(items: List[Tuple[int, int]]) -> List[RuleMilestoneOut]:
+    """把 (阈值, 分值) 常量转成响应模型"""
+    return [RuleMilestoneOut(threshold=threshold, points=points) for threshold, points in items]
 
 
 def quality_factor(like_count: int, view_count: int) -> float:
@@ -72,6 +94,25 @@ class PointService:
         self.session = session
         self.record_crud = PointCrud(session)
         self.summary_crud = PointSummaryCrud(session)
+
+    def rules(self) -> PointRulesOut:
+        """积分规则（纯装配，无 IO）：行为分、里程碑、等级、质量系数"""
+        return PointRulesOut(
+            behaviors=[
+                RuleBehaviorOut(action=action, label=label, points=points, daily_cap=daily_cap)
+                for action, label, points, daily_cap in BEHAVIORS
+            ],
+            milestones=RuleMilestonesOut(
+                view=_to_milestones(VIEW_MILESTONES),
+                like=_to_milestones(LIKE_MILESTONES),
+                publish=_to_milestones(PUBLISH_MILESTONES),
+                streak=_to_milestones(STREAK_MILESTONES),
+            ),
+            levels=[
+                RuleLevelOut(threshold=threshold, name=name) for threshold, name in LEVELS
+            ],
+            quality=RuleQualityOut(formula=QUALITY_FORMULA, max=2.0),
+        )
 
     async def award(
         self,

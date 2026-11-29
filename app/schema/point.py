@@ -47,6 +47,54 @@ class PointRecordOut(BaseModel):
     create_at: datetime
 
 
+class RuleBehaviorOut(BaseModel):
+    """规则中的单项行为分"""
+
+    action: str
+    label: str
+    points: int
+    daily_cap: Optional[int]
+
+
+class RuleMilestoneOut(BaseModel):
+    """规则中的单条里程碑"""
+
+    threshold: int
+    points: int
+
+
+class RuleMilestonesOut(BaseModel):
+    """四类里程碑（阅读 / 获赞 / 发文 / 连续登录）"""
+
+    view: List[RuleMilestoneOut]
+    like: List[RuleMilestoneOut]
+    publish: List[RuleMilestoneOut]
+    streak: List[RuleMilestoneOut]
+
+
+class RuleLevelOut(BaseModel):
+    """规则中的等级档位"""
+
+    threshold: int
+    name: str
+
+
+class RuleQualityOut(BaseModel):
+    """质量系数说明"""
+
+    formula: str
+    max: float
+
+
+class PointRulesOut(BaseModel):
+    """积分规则（/points/rules，公开）"""
+
+    behaviors: List[RuleBehaviorOut]
+    milestones: RuleMilestonesOut
+    levels: List[RuleLevelOut]
+    quality: RuleQualityOut
+
+
 class RankingItemOut(BaseModel):
     """榜单条目"""
 
