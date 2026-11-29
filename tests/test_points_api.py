@@ -31,18 +31,44 @@ async def test_quality_factor_bounds():
 
 
 async def test_level_boundaries():
-    """等级阈值：命中下界升级，最高等级没有下一档"""
+    """等级阈值：返回 1–6 序号（命中下界升级），满级没有下一档"""
     from app.service.point import level_of
 
-    assert level_of(0) == (0, "见习作者", 100)
-    assert level_of(99) == (0, "见习作者", 100)
-    assert level_of(100) == (100, "撰稿人", 500)
-    assert level_of(499) == (100, "撰稿人", 500)
-    assert level_of(500)[1] == "活跃作者"
-    assert level_of(2000)[1] == "优质作者"
-    assert level_of(5000)[1] == "特约作者"
-    assert level_of(10000) == (10000, "社区元老", None)
-    assert level_of(99999) == (10000, "社区元老", None)
+    assert level_of(0) == (1, "见习作者", 100)
+    assert level_of(99) == (1, "见习作者", 100)
+    assert level_of(100) == (2, "撰稿人", 500)
+    assert level_of(499) == (2, "撰稿人", 500)
+    assert level_of(500) == (3, "活跃作者", 2000)
+    assert level_of(2000) == (4, "优质作者", 5000)
+    assert level_of(5000) == (5, "特约作者", 10000)
+    assert level_of(10000) == (6, "社区元老", None)
+    assert level_of(99999) == (6, "社区元老", None)
+
+
+async def test_summary_level_number_and_level_points(client, session, default_user, auth_headers):
+    """summary 的 level 为 1–6 序号，level_points 为当前档门槛，满级 next=None"""
+    from app.dao.point import PointSummaryCrud
+
+    summary = await PointSummaryCrud(session).ensure(default_user.id)
+    cases = [
+        (0, 1, 0, 100),
+        (100, 2, 100, 500),
+        (500, 3, 500, 2000),
+        (2000, 4, 2000, 5000),
+        (5000, 5, 5000, 10000),
+        (10000, 6, 10000, None),
+    ]
+    for total, level, level_points, next_points in cases:
+        summary.total_points = total
+        session.add(summary)
+        await session.flush()
+
+        body = (await client.get("/points/me", headers=auth_headers)).json()
+        assert (body["level"], body["level_points"], body["next_level_points"]) == (
+            level,
+            level_points,
+            next_points,
+        )
 
 
 async def test_award_uses_dedup_and_cap(session, default_user):

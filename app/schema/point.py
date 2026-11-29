@@ -11,8 +11,9 @@ class PointSummaryOut(BaseModel):
     total_points: int
     day_points: int
     month_points: int
-    level: int
-    level_name: str
+    level: int = Field(description="等级序号 1–6")
+    level_name: str = Field(description="等级名称")
+    level_points: int = Field(description="当前等级门槛积分")
     next_level_points: Optional[int]
     login_streak: int
     today_points: int
@@ -25,8 +26,9 @@ class UserProfilePointsOut(BaseModel):
     nickname: str
     slug: str
     total_points: int
-    level: int
-    level_name: str
+    level: int = Field(description="等级序号 1–6")
+    level_name: str = Field(description="等级名称")
+    level_points: int = Field(description="当前等级门槛积分")
 
 
 class PointRecordOut(BaseModel):
@@ -126,8 +128,9 @@ class RankingItemOut(BaseModel):
     nickname: str
     slug: str
     points: int
-    level: int
-    level_name: str
+    level: int = Field(description="等级序号 1–6")
+    level_name: str = Field(description="等级名称")
+    level_points: int = Field(description="当前等级门槛积分")
 
 
 class RankingOut(BaseModel):
