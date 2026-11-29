@@ -35,6 +35,7 @@ class PointRecordOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    user_id: int
     action: str
     source: str
     base_points: int

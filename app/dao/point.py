@@ -42,10 +42,12 @@ class PointCrud:
         return int((await self.session.exec(stmt)).one())
 
     async def list_records(
-        self, user_id: int, page: int, page_size: int
+        self, user_id: Optional[int], page: int, page_size: int
     ) -> Tuple[List[PointRecord], int]:
-        """某用户的积分流水分页，时间倒序（同刻按 id 倒序）"""
-        base = select(PointRecord).where(PointRecord.user_id == user_id)
+        """按用户或全站分页查询积分流水，时间倒序（同刻按 id 倒序）"""
+        base = select(PointRecord)
+        if user_id is not None:
+            base = base.where(PointRecord.user_id == user_id)
         count_stmt = select(func.count()).select_from(base.subquery())
         total = int((await self.session.exec(count_stmt)).one())
 

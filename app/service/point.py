@@ -314,9 +314,9 @@ class PointService:
         )
 
     async def records(
-        self, user_id: int, page: int, page_size: int
+        self, user_id: Optional[int], page: int, page_size: int
     ) -> PageResponse[PointRecordOut]:
-        """分页查询本人积分流水（时间倒序）"""
+        """分页查询积分流水（时间倒序）；user_id 为 None 时查全站"""
         rows, total = await self.record_crud.list_records(user_id, page, page_size)
         data = [PointRecordOut.model_validate(row) for row in rows]
         return page_response(data, total, page, page_size)
