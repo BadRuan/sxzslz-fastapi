@@ -1,6 +1,18 @@
-from .user import UserCrud
-from .category import CategoryCrud
 from .article import ArticleCrud
-from .image import ImageCrud
+from .category import CategoryCrud
 from .document import DocumentCrud
+from .image import ImageCrud
 from .operation_log import OperationLogCrud
+from .point import PointCrud, PointSummaryCrud
+from .user import UserCrud
+
+__all__ = [
+    "ArticleCrud",
+    "CategoryCrud",
+    "DocumentCrud",
+    "ImageCrud",
+    "OperationLogCrud",
+    "PointCrud",
+    "PointSummaryCrud",
+    "UserCrud",
+]
