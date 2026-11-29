@@ -88,7 +88,7 @@ uv run pytest tests/test_auth_api.py::test_login # 单个用例
 
 | 角色 | 判定 | 能力 |
 |------|------|------|
-| 超级管理员 | `user.is_superuser = true`（默认账号 `ruanfumin`；存量库执行 `uv run python scripts/migrate_add_is_superuser.py`） | 任意文章可改/删/恢复，并可指定作者 `user_id` 与发布时间 `create_at`；可见/可改/可删全部图片与文档；可创建/删除普通账户、重置普通账户密码为 `abc123` |
+| 超级管理员 | `user.is_superuser = true`（默认账号 `ruanfumin`；存量库执行 `uv run python scripts/migrate_add_is_superuser.py`） | 任意文章可改/删/恢复，并可指定作者 `user_id` 与发布时间 `create_at`；可见/可改/可删全部图片与文档；可创建/停用普通账户、重置普通账户密码为 `abc123` |
 | 普通用户 | 其余账号 | 仅操作**自己**的文章与上传文件；列表只见自己上传的；`view_count` / `like_count` 不可 PATCH |
 
 前端可从 `/auth/me` 或 `/base/` 的 `user[].is_superuser` 判断角色，控制管理入口显隐。
@@ -282,7 +282,7 @@ Content-Type: application/json
 | PUT | `/auth/password` | ✓ | 修改当前用户密码 | `{"detail": ...}` |
 | POST | `/users/` | ✓ | 创建普通账户（仅超管，密码缺省 abc123） | `UserOut` |
 | POST | `/users/{id}/reset-password` | ✓ | 重置普通账户密码为 abc123（仅超管） | `{"detail": ...}` |
-| DELETE | `/users/{id}` | ✓ | 删除普通账户（仅超管，内容保留） | 204 空 |
+| PATCH | `/users/{id}/status` | ✓ | 停用/启用普通账户（仅超管，内容保留） | 200 `{id, is_active}` |
 | GET | `/logs/` | ✓ | 操作日志分页查询（超管查全量可按 operator_id 过滤；普通用户只看本人） | `PageResponse[OperationLogOut]` |
 | GET | `/base/` | ✗ | 首页基础信息（分类树 + 用户列表） | `BaseInfoOut` |
 | GET | `/base/storage` | ✓ | 站点容量（磁盘用量 + uploads 占用） | `StorageOut` |
