@@ -6,7 +6,7 @@
 """
 import math
 from datetime import date, datetime, time, timedelta
-from typing import List, Literal, Optional, Tuple
+from typing import Dict, List, Literal, Optional, Tuple
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -15,6 +15,8 @@ from app.dao.user import UserCrud
 from app.model import PointRecord, PointSummary, User
 from app.schema.common import PageResponse, page_response
 from app.schema.point import (
+    BackfillItemOut,
+    BackfillReportOut,
     PointRecordOut,
     PointRulesOut,
     PointSummaryOut,
@@ -296,6 +298,62 @@ class PointService:
             await self.award(user_id, "upload_image", 1)
         else:
             await self.award(user_id, "upload_document", 3)
+
+    async def backfill(self) -> BackfillReportOut:
+        """按当前数据快照一次性回填历史积分（Q=1、仅基础行为分、不计里程碑/日上限）
+
+        幂等：每人一条 dedup_key=backfill:{user_id} 的流水；已存在或得分为 0 时跳过。
+        只用 add_total_only 累加总分，不污染当日/当月分值。
+        """
+        counters: Dict[int, List[Tuple[int, int]]] = {}
+        for user_id, views, likes in await self.record_crud.list_live_article_counters():
+            counters.setdefault(user_id, []).append((views, likes))
+        images = await self.record_crud.count_uploads_by_user("image")
+        documents = await self.record_crud.count_uploads_by_user("document")
+        users = await UserCrud(self.session).get_all()
+        items: List[BackfillItemOut] = []
+        created = 0
+        for user in users:
+            rows = counters.get(user.id, [])
+            article_points = sum(10 + v // 5 + 5 * l for v, l in rows)
+            image_count, document_count = images.get(user.id, 0), documents.get(user.id, 0)
+            upload_points = image_count + document_count * 3
+            points = article_points + upload_points
+            skipped = points <= 0 or await self.record_crud.exists_dedup(f"backfill:{user.id}")
+            if not skipped:
+                await self.record_crud.add(
+                    PointRecord(
+                        user_id=user.id,
+                        action="backfill",
+                        source="backfill",
+                        base_points=points,
+                        points=points,
+                        quality=1.0,
+                        reason="历史数据回填（Q=1，仅基础行为分）",
+                        dedup_key=f"backfill:{user.id}",
+                    )
+                )
+                await self.summary_crud.add_total_only(user.id, points)
+                created += 1
+            items.append(
+                BackfillItemOut(
+                    user_id=user.id,
+                    nickname=user.nickname,
+                    articles=len(rows),
+                    article_points=article_points,
+                    images=image_count,
+                    documents=document_count,
+                    upload_points=upload_points,
+                    points=points,
+                    skipped=skipped,
+                )
+            )
+        items.sort(key=lambda item: item.points, reverse=True)
+        return BackfillReportOut(
+            items=items,
+            created=created,
+            total_points=sum(item.points for item in items if not item.skipped),
+        )
 
     async def profile_of(self, user_id: int) -> Optional[UserProfilePointsOut]:
         """他人积分概览；用户不存在返回 None（由路由转 404）"""

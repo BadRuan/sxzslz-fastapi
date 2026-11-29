@@ -1,11 +1,11 @@
 """积分 DAO：积分流水的写入/去重/累计，积分汇总的读取与惰性清零"""
 from datetime import date, datetime
-from typing import List, Literal, Optional, Tuple
+from typing import Dict, List, Literal, Optional, Tuple
 
 from sqlmodel import desc, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.model import Article, PointRecord, PointSummary, User
+from app.model import Article, Document, Image, PointRecord, PointSummary, User
 
 
 class PointCrud:
@@ -40,6 +40,19 @@ class PointCrud:
             Article.user_id == user_id, Article.is_deleted == False  # noqa: E712
         )
         return int((await self.session.exec(stmt)).one())
+
+    async def list_live_article_counters(self) -> List[Tuple[int, int, int]]:
+        """所有未删文章的 (作者 id, 阅读数, 点赞数)"""
+        stmt = select(Article.user_id, Article.view_count, Article.like_count).where(
+            Article.is_deleted == False  # noqa: E712
+        )
+        return [(int(u), int(v), int(l)) for u, v, l in (await self.session.exec(stmt)).all()]
+
+    async def count_uploads_by_user(self, table: Literal["image", "document"]) -> Dict[int, int]:
+        """按用户统计上传数量（image/document）"""
+        model = Image if table == "image" else Document
+        stmt = select(model.user_id, func.count()).group_by(model.user_id)
+        return {int(u): int(c) for u, c in (await self.session.exec(stmt)).all()}
 
     async def list_records(
         self, user_id: Optional[int], page: int, page_size: int
@@ -106,6 +119,15 @@ class PointSummaryCrud:
         summary.month_points = max(0, summary.month_points + applied)
         summary.update_at = datetime.now()
 
+        self.session.add(summary)
+        await self.session.flush()
+        return summary
+
+    async def add_total_only(self, user_id: int, delta: int) -> PointSummary:
+        """只累加累计总分，不触碰日/月分值与周期 key（历史回填用）"""
+        summary = await self.ensure(user_id)
+        summary.total_points += delta
+        summary.update_at = datetime.now()
         self.session.add(summary)
         await self.session.flush()
         return summary

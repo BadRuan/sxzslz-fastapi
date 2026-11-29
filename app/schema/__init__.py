@@ -42,6 +42,8 @@ from app.schema.file import (
 )
 from app.schema.operation_log import OperationLogOut
 from app.schema.point import (
+    BackfillItemOut,
+    BackfillReportOut,
     PointAdjustRequest,
     PointRecordOut,
     PointRulesOut,
@@ -80,6 +82,8 @@ __all__ = [
     "ArticleSort",
     "ArticleUpdate",
     "BaseInfoOut",
+    "BackfillItemOut",
+    "BackfillReportOut",
     "CategoryCreate",
     "CategoryOut",
     "CategoryTree",

@@ -96,6 +96,28 @@ class PointRulesOut(BaseModel):
     quality: RuleQualityOut
 
 
+class BackfillItemOut(BaseModel):
+    """回填报告中单个用户的口径明细"""
+
+    user_id: int
+    nickname: str
+    articles: int
+    article_points: int
+    images: int
+    documents: int
+    upload_points: int
+    points: int
+    skipped: bool
+
+
+class BackfillReportOut(BaseModel):
+    """历史积分回填报告（scripts/backfill_points.py）"""
+
+    items: List[BackfillItemOut]
+    created: int
+    total_points: int
+
+
 class RankingItemOut(BaseModel):
     """榜单条目"""
 
