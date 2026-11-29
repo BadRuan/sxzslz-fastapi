@@ -71,13 +71,13 @@ def quality_factor(like_count: int, view_count: int) -> float:
 
 
 def level_of(total_points: int) -> Tuple[int, str, Optional[int]]:
-    """按累计积分返回 (等级阈值, 名称, 下一档阈值)；已满级时下一档为 None"""
-    level, name = LEVELS[0]
-    for threshold, label in LEVELS:
+    """按累计积分返回 (等级序号 1–6, 名称, 下一档门槛)；已满级时下一档为 None"""
+    index, name = 0, LEVELS[0][1]
+    for i, (threshold, label) in enumerate(LEVELS):
         if total_points >= threshold:
-            level, name = threshold, label
+            index, name = i, label
     next_points = next((t for t, _ in LEVELS if t > total_points), None)
-    return level, name, next_points
+    return index + 1, name, next_points
 
 
 def _period_points(summary: PointSummary, period: str) -> int:
@@ -209,6 +209,7 @@ class PointService:
             month_points=summary.month_points,
             level=level,
             level_name=level_name,
+            level_points=LEVELS[level - 1][0],
             next_level_points=next_points,
             login_streak=user.login_streak,
             # 与 day_points 同口径：当日所有得分（含里程碑与调分）都由 apply_delta 计入日累计
@@ -369,6 +370,7 @@ class PointService:
             total_points=summary.total_points,
             level=level,
             level_name=level_name,
+            level_points=LEVELS[level - 1][0],
         )
 
     async def records(
@@ -394,6 +396,7 @@ class PointService:
                     points=_period_points(summary, period),
                     level=level,
                     level_name=level_name,
+                    level_points=LEVELS[level - 1][0],
                 )
             )
         return RankingOut(period=period, items=items)

@@ -23,7 +23,8 @@ async def test_profile_points_public(client, default_user, superadmin_headers):
     assert body["nickname"] == default_user.nickname
     assert body["slug"] == default_user.slug
     assert body["total_points"] == 120
-    assert body["level"] == 100
+    assert body["level"] == 2
+    assert body["level_points"] == 100
     assert body["level_name"] == "撰稿人"
 
     assert (await client.get("/points/users/9999")).status_code == 404
@@ -76,6 +77,8 @@ async def test_ranking_order_and_rank(
     assert [i["user_id"] for i in items[:2]] == [superadmin.id, default_user.id]
     assert [i["rank"] for i in items[:2]] == [1, 2]
     assert items[0]["points"] == 500
+    assert items[0]["level"] == 3
+    assert items[0]["level_points"] == 500
     assert items[0]["level_name"] == "活跃作者"
     assert all(i["points"] > 0 for i in items)
 
