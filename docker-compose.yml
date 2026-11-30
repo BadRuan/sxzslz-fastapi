@@ -1,0 +1,47 @@
+services:
+  # 后端服务
+  backend:
+    build: ./sxzslz-server-fastapi
+    dockerfile: Dockerfile
+    container_name: sxzslz-backend
+    restart: unless-stopped
+    networks:
+      - water
+    environment:
+      TZ: Asia/Shanghai
+      # 数据库连接等环境变量放这里，例如：
+      # DATABASE_URL: postgresql://user:pass@host.docker.internal:5432/dbname
+    volumes:
+      - ~/Documents/Docker/sxzslz/uploads:/app/uploads:Z
+    expose:
+      - "8088"
+    # 如果本地需要直接访问后端 API，可取消下面两行注释
+    # ports:
+    #   - "8088:8088"
+    healthcheck:
+      # 如果后端有 /health 且返回 200，用这个：
+      # test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/health', timeout=3)\""]
+      # 如果没有 /health 接口，改用下面这个“只检查端口”的版本：
+      test: ["CMD-SHELL", "python -c \"import socket; socket.create_connection(('127.0.0.1', 8088), 3).close()\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # 前端/入口 Nginx（镜像内已含静态文件，并配置反向代理到 backend）
+  frontend:
+    build: 
+      context: ./sxzslz-vue
+      dockerfile: Dockerfile
+    container_name: sxzslz-frontend
+    restart: unless-stopped
+    networks:
+      - water
+    ports:
+      - "8888:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+networks:
+  water:
+    external: true
