@@ -7,11 +7,23 @@ services:
     restart: unless-stopped
     networks:
       - water
+    # 运行期配置从后端目录的 .env 注入（.env 不入库、不进镜像）；从仓库根目录执行 compose。
+    env_file:
+      - ./sxzslz-server-fastapi/.env
     environment:
       TZ: Asia/Shanghai
-      # 数据库连接等环境变量放这里，例如：
+      # 数据库连接也可在本文件直接写死（优先级高于 env_file），例如：
       # DATABASE_URL: postgresql://user:pass@host.docker.internal:5432/dbname
+      # 或者用分项 POSTGRES_* 作回退来源（后端当前只读取 DATABASE_URL，
+      # 启用分项前需在 app/settings.py 里拼装连接串）：
+      # POSTGRES_USER: ${POSTGRES_USER:-user}
+      # POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pass}
+      # POSTGRES_HOST: ${POSTGRES_HOST:-host.docker.internal}
+      # POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      # POSTGRES_DB: ${POSTGRES_DB:-dbname}
     volumes:
+      # 容器内 appuser 为 UID/GID 1000，宿主该目录需归属 UID 1000：
+      #   sudo chown -R 1000:1000 ~/Documents/Docker/sxzslz/uploads
       - ~/Documents/Docker/sxzslz/uploads:/app/uploads:Z
     expose:
       - "8088"
@@ -38,7 +50,7 @@ services:
     networks:
       - water
     ports:
-      - "8888:80"
+      - "8888:8080"   # 前端容器内 Nginx 已改非 root 监听 8080
     depends_on:
       backend:
         condition: service_healthy
