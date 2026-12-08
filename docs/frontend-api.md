@@ -19,8 +19,9 @@
 9. [文件模块 `/document`](#9-文件模块-document)
 10. [操作日志模块 `/logs`](#10-操作日志模块-logs)
 11. [积分模块 `/points`](#11-积分模块-points)
-12. [通用数据结构](#12-通用数据结构)
-13. [常见问题 FAQ](#13-常见问题-faq)
+12. [泵站运行记录 `/station-records`](#12-泵站运行记录-station-records)
+13. [通用数据结构](#13-通用数据结构)
+14. [常见问题 FAQ](#14-常见问题-faq)
 
 ---
 
@@ -265,6 +266,8 @@ function showError(res) {
 | `无权删除他人文章` / `无权恢复他人文章` | DELETE / restore 同上 |
 | `无权限操作该文件` | 图片/文档改名或删除非本人且非超管 |
 | `无权限查看该文件` | 下载他人文档 |
+| `无权修改他人运行记录` | PATCH 非本人且非超管的运行记录 |
+| `仅超级管理员可删除泵站运行记录` | 普通账号 DELETE 运行记录 |
 
 ### 常见 400 业务错误文案
 
@@ -294,10 +297,14 @@ function showError(res) {
 | `文件保存到服务器失败，请稍后重试` | 其他落盘 I/O 错误 |
 | `图片处理失败，请更换图片后重试` | 生成 WebP 预览图时发生未预期错误 |
 | `无权限操作该文件` | PATCH / DELETE 非上传者本人（403） |
+| `无效的泵站名称` | 运行记录 `station_name` 不在 12 站内 |
+| `结束时间必须晚于开始时间` | 运行记录 `ended_at <= started_at` |
+| `运行记录必填字段不能为空` | PATCH 运行记录时把必填字段置 null |
+| `无效的运行情况` | 运行记录 `run_status` 不在 正常/异常/停机 |
 
 ### 404 的 detail 取值
 
-`分类不存在`、`文章不存在`、`Image not found`、`Document not found`、`用户不存在`。
+`分类不存在`、`文章不存在`、`Image not found`、`Document not found`、`用户不存在`、`运行记录不存在`。
 
 ---
 
@@ -1719,7 +1726,183 @@ uv run python scripts/backfill_points.py
 
 ---
 
-## 12. 通用数据结构
+## 12. 泵站运行记录 `/station-records`
+
+泵站运行台账：前台专题页（12 站汇总 + 明细分页，匿名可读）与后台管理页（增/改/删，需登录）。
+12 个合法泵站清单由后端常量 `app/types.py` 维护，顺序固定（前端下拉仍以 `stationStore` 为准）：
+
+藏墩二站、藏墩一站、大桥泵站、河南汤站、黄山寺排灌站（老站）、黄山寺排灌站（新站）、老坝泵站、童子圩泵站、新坝泵站、姚郭泵站、雍镇泵站、裕溪泵站。
+
+### 运行记录字段（StationRecordOut）
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| id | int | 记录 id |
+| station_name | string | 泵站名称，必须是 12 站之一 |
+| started_at | string | 开始时间 `YYYY-MM-DD HH:MM:SS` |
+| ended_at | string | 结束时间 `YYYY-MM-DD HH:MM:SS`，必须晚于开始时间 |
+| run_hours | float | 运行小时，**后端计算**（`(ended_at-started_at)` 秒差 / 3600，保留 2 位小数），客户端传值被忽略 |
+| inflow_level | float \| null | 进水池水位（米），可选 |
+| outflow_level | float \| null | 出水池水位（米），可选 |
+| net_head | float \| null | 净扬程（米），手填，可选 |
+| voltage | float | 电压（V） |
+| current | float | 电流（A） |
+| machine_temp | float \| null | 机温（℃），可选 |
+| flow_rate | float \| null | 水泵流量（m³/s），可选 |
+| run_status | string | 运行情况：`正常` / `异常` / `停机`，未传默认 `正常` |
+| operator | string | 值班人员 |
+| created_by | int | 上传账号 `user.id` |
+| created_at | string | 创建时间 `YYYY-MM-DD HH:MM:SS` |
+
+### GET `/station-records/public/overview/`（公开）
+
+匿名可读，固定返回 12 条（顺序见上），无记录时 `latest_record=null`、小时与计数为 0。
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| station_name | string | 泵站名称 |
+| latest_record | StationRecordOut \| null | 该站 `started_at` 最新的一条（同刻取 id 最大），无记录为 `null` |
+| month_run_hours | float | 本月累计运行小时（按 `started_at` 归属本月，从 1 日 00:00 起） |
+| total_run_hours | float | 历史累计运行小时（含往月） |
+| record_count | int | 该站记录总数 |
+
+```json
+[
+  {
+    "station_name": "藏墩二站",
+    "latest_record": {
+      "id": 12, "station_name": "藏墩二站",
+      "started_at": "2026-01-03 09:00:00", "ended_at": "2026-01-03 14:00:00",
+      "run_hours": 5.0, "inflow_level": 2.1, "outflow_level": 3.4,
+      "net_head": 1.3, "voltage": 380.0, "current": 12.5,
+      "machine_temp": 46.0, "flow_rate": 0.35, "run_status": "正常",
+      "operator": "管理员", "created_by": 1, "created_at": "2026-01-03 14:05:00"
+    },
+    "month_run_hours": 15.5,
+    "total_run_hours": 23.5,
+    "record_count": 3
+  },
+  {
+    "station_name": "藏墩一站",
+    "latest_record": null,
+    "month_run_hours": 0,
+    "total_run_hours": 0,
+    "record_count": 0
+  }
+]
+```
+
+### GET `/station-records/public/`（公开）
+
+匿名可读全部账号上传的记录，不做登录态收敛。
+
+| 参数 | 类型 | 默认 | 说明 |
+|------|------|------|------|
+| station_name | string | 无 | 按泵站名过滤（精确匹配） |
+| run_status | string | 无 | 按运行情况过滤 |
+| page | int | 1 | 页码，≥1 |
+| page_size | int | 20 | 每页条数，**范围 1~50**（本模块独立上限，与文章列表的 100 不同） |
+
+响应为 `PageResponse<StationRecordOut>`（结构见 [4. 分页约定](#4-分页约定)），排序固定 `started_at DESC, id DESC`。
+序号由前端按 `(page - 1) * page_size + index + 1` 计算，后端不返回。
+
+### GET `/station-records/`（需登录）
+
+管理列表；参数与公开明细相同（`page_size` 同为 1~50）。
+超管看全部，普通账号**强制只看** `created_by = 本人`。
+
+### POST `/station-records/`（需登录）
+
+新增成功返回 `201` + `StationRecordOut`。
+
+必填：`station_name`、`started_at`、`ended_at`、`voltage`、`current`、`operator`；
+可选：`inflow_level`、`outflow_level`、`net_head`、`machine_temp`、`flow_rate`、`run_status`（默认 `正常`）。
+`run_hours`、`created_by`、`created_at` 为只读，客户端传入会被忽略。
+`created_by` 取当前登录用户。
+
+```json
+{
+  "station_name": "藏墩二站",
+  "started_at": "2026-01-01T08:00:00",
+  "ended_at": "2026-01-01T18:30:00",
+  "voltage": 380.0,
+  "current": 12.5,
+  "operator": "管理员",
+  "inflow_level": 2.1,
+  "outflow_level": 3.4,
+  "net_head": 1.3,
+  "machine_temp": 46.0,
+  "flow_rate": 0.35,
+  "run_status": "正常"
+}
+```
+
+响应片段：
+
+```json
+{
+  "id": 7, "station_name": "藏墩二站",
+  "started_at": "2026-01-01 08:00:00", "ended_at": "2026-01-01 18:30:00",
+  "run_hours": 10.5, "voltage": 380.0, "current": 12.5,
+  "operator": "管理员", "run_status": "正常", "created_by": 1,
+  "created_at": "2026-01-01 18:31:02"
+}
+```
+
+### PATCH `/station-records/{record_id}`（需登录）
+
+本人或超管可改；部分字段更新，返回更新后记录。
+显式传 `null` 表示清空可选字段；必填字段传 `null` → 400。
+修改 `started_at` 或 `ended_at` 时重算 `run_hours` 并重新校验起讫关系；只改其他字段时 `run_hours` 不变。
+
+```json
+{ "started_at": "2026-01-01T09:00:00", "ended_at": "2026-01-01T17:30:00" }
+```
+
+→ `run_hours` 变为 `8.5`。
+
+### DELETE `/station-records/{record_id}`（仅超管）
+
+硬删除，成功 `204`（响应体为空）。普通账号（含删除本人记录）一律 403。
+
+### 权限矩阵
+
+| 操作 | 匿名 | 普通账号 | 超级管理员 |
+|------|------|----------|-----------|
+| 公开总览 / 公开明细 | ✅ | ✅ | ✅ |
+| 管理列表 | ❌ 401 | ✅ 仅本人 | ✅ 全部 |
+| 新增 | ❌ 401 | ✅ | ✅ |
+| 修改 | ❌ 401 | ✅ 仅本人，他人 403 | ✅ 任意 |
+| 删除 | ❌ 401 | ❌ 403 | ✅ |
+
+### 错误
+
+| 状态码 | detail | 触发场景 |
+|--------|--------|----------|
+| 400 | `无效的泵站名称` | 站名不在 12 站内 |
+| 400 | `结束时间必须晚于开始时间` | `ended_at <= started_at`（相等也拦） |
+| 400 | `运行记录必填字段不能为空` | PATCH 把必填字段显式置 `null` |
+| 400 | `无效的运行情况` | `run_status` 不在 `正常/异常/停机` |
+| 401 | `未提供认证凭据` | 管理接口未带 token |
+| 403 | `无权修改他人运行记录` | PATCH 非本人且非超管 |
+| 403 | `仅超级管理员可删除泵站运行记录` | 普通账号 DELETE |
+| 404 | `运行记录不存在` | 记录 id 不存在 |
+| 422 | （FastAPI 默认结构） | 缺必填字段 / 类型错误 / `page_size` 超 50 |
+
+### 操作日志
+
+增/改/删均写操作日志（`object_type="station_record"`，`object_id` 为记录 id，`object_name` 为「站名 开始时间」）：
+
+| 动作 | action |
+|------|--------|
+| 新增 | `create_station_record` |
+| 修改 | `update_station_record` |
+| 删除 | `delete_station_record` |
+
+日志可经 `GET /logs/`（`object_type=station_record`）查询；日志写失败不影响主操作。
+
+---
+## 13. 通用数据结构
 
 ### TokenOut
 
@@ -1866,7 +2049,7 @@ uv run python scripts/backfill_points.py
 
 ---
 
-## 13. 常见问题 FAQ
+## 14. 常见问题 FAQ
 
 **Q：请求 `/articles`（不带尾斜杠）返回 307？**
 集合路径必须带尾斜杠：`/articles/`。307 会重定向，部分浏览器对重定向后的 POST/PATCH 请求体处理异常。
