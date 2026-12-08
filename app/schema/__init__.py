@@ -41,6 +41,12 @@ from app.schema.file import (
     UploadResult,
 )
 from app.schema.operation_log import OperationLogOut
+from app.schema.station_record import (
+    StationOverviewOut,
+    StationRecordCreate,
+    StationRecordOut,
+    StationRecordUpdate,
+)
 from app.schema.point import (
     BackfillItemOut,
     BackfillReportOut,
@@ -112,6 +118,10 @@ __all__ = [
     "PasswordChangeRequest",
     "PasswordResetOut",
     "SearchScope",
+    "StationOverviewOut",
+    "StationRecordCreate",
+    "StationRecordOut",
+    "StationRecordUpdate",
     "StorageOut",
     "TokenOut",
     "UploadResult",

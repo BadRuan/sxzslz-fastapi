@@ -32,3 +32,30 @@ MAX_PAGE_SIZE: Final[int] = 100
 
 # 图片/文档列表默认页大小
 FILE_DEFAULT_PAGE_SIZE: Final[int] = 30
+
+# 泵站运行记录专属 403 文案
+STATION_RECORD_FORBIDDEN: Final[str] = "无权修改他人运行记录"
+STATION_RECORD_DELETE_FORBIDDEN: Final[str] = "仅超级管理员可删除泵站运行记录"
+
+# 12 个合法泵站名（顺序与前端 stationStore / 设计 §4 完全一致，全角括号不得改写）
+STATION_NAMES: Final[tuple[str, ...]] = (
+    "藏墩二站",
+    "藏墩一站",
+    "大桥泵站",
+    "河南汤站",
+    "黄山寺排灌站（老站）",
+    "黄山寺排灌站（新站）",
+    "老坝泵站",
+    "童子圩泵站",
+    "新坝泵站",
+    "姚郭泵站",
+    "雍镇泵站",
+    "裕溪泵站",
+)
+
+# 运行情况枚举
+RUN_STATUSES: Final[FrozenSet[str]] = frozenset({"正常", "异常", "停机"})
+
+# 泵站运行记录列表默认页大小与页大小上限（独立常量，与文章列表分离）
+STATION_RECORD_DEFAULT_PAGE_SIZE: Final[int] = 20
+STATION_RECORD_MAX_PAGE_SIZE: Final[int] = 50

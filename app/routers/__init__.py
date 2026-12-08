@@ -7,6 +7,7 @@ from .article import router as article_router
 from .user import router as user_router
 from .operation_log import router as operation_log_router
 from .point import router as point_router
+from .station_record import router as station_record_router
 
 __all__ = [
     'auth_router',
@@ -17,5 +18,6 @@ __all__ = [
     'article_router',
     'user_router',
     'operation_log_router',
-    'point_router'
+    'point_router',
+    'station_record_router'
 ]

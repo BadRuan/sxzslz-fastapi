@@ -12,3 +12,6 @@ logs
 uploads
 tests
 AGENTS.md
+# 运行期密钥/本地配置：绝不烘进镜像
+.env
+.env.*

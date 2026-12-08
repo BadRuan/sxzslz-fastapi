@@ -17,6 +17,7 @@ from app.routers import (
     image_router,
     operation_log_router,
     point_router,
+    station_record_router,
     user_router,
 )
 from app.settings import cors_origins
@@ -78,6 +79,7 @@ for router, prefix, tags in [
     (user_router, "/users", ["用户账户模块"]),
     (operation_log_router, "/logs", ["操作日志模块"]),
     (point_router, "/points", ["积分模块"]),
+    (station_record_router, "/station-records", ["泵站运行记录模块"]),
 ]:
     app.include_router(router, prefix=prefix, tags=tags)
 
