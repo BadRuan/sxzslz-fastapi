@@ -151,10 +151,21 @@ async def test_upload_empty_file_rejected(client, auth_headers, tmp_path, monkey
 
 
 async def test_write_upload_stream_cleans_up_on_client_disconnect(tmp_path):
-    """客户端中断上传：抛 ClientDisconnect 且半成品已清理"""
+    """客户端中断上传：抛 ClientDisconnect 且半成品已清理、句柄已关闭（F2）"""
+    import builtins as _builtins
+
     from starlette.requests import ClientDisconnect
 
+    builtins_open = _builtins.open
+
     from app.utils.io import write_upload_stream
+
+    opened: list = []
+
+    def _open_write(path: str):
+        f = builtins_open(path, "wb")
+        opened.append(f)
+        return f
 
     class _DisconnectingFile:
         async def read(self, size: int = -1) -> bytes:
@@ -162,12 +173,19 @@ async def test_write_upload_stream_cleans_up_on_client_disconnect(tmp_path):
 
     target = tmp_path / "partial.bin"
     target.write_bytes(b"partial")
+    import app.utils.io as io_module
+
+    original = io_module._open_write
+    io_module._open_write = _open_write
     try:
         await write_upload_stream(str(target), _DisconnectingFile())  # type: ignore[arg-type]
         raise AssertionError("应当抛出 ClientDisconnect")
     except ClientDisconnect:
         pass
+    finally:
+        io_module._open_write = original
     assert not target.exists()
+    assert len(opened) == 1 and opened[0].closed, "异常路径必须关闭文件句柄"
 
 
 def test_storage_error_from_classifies_oserror():

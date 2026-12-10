@@ -101,6 +101,7 @@ async def write_upload_stream(
     """
     total = 0
     f: Optional[IO[bytes]] = None
+    closed = False
     try:
         f = await asyncio.to_thread(_open_write, filepath)
         while True:
@@ -112,6 +113,7 @@ async def write_upload_stream(
                 raise FileTooLargeError(max_bytes)
             await asyncio.to_thread(f.write, chunk)
         await asyncio.to_thread(f.close)
+        closed = True
     except FileTooLargeError:
         _remove_quietly(filepath)
         raise
@@ -120,14 +122,17 @@ async def write_upload_stream(
         _remove_quietly(filepath)
         raise
     except OSError as exc:
-        _close_quietly(f)
         _remove_quietly(filepath)
         raise storage_error_from(exc) from exc
     except Exception:
         # 兜底：任何未预期异常也不留半成品
-        _close_quietly(f)
         _remove_quietly(filepath)
         raise
+    finally:
+        # 统一关句柄（含 FileTooLargeError / ClientDisconnect / CancelledError 路径）；
+        # 成功路径已显式 close 后跳过，保留 to_thread 语义
+        if not closed:
+            _close_quietly(f)
     return total
 
 
