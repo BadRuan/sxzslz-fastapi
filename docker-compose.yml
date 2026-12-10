@@ -13,14 +13,15 @@ services:
     environment:
       TZ: Asia/Shanghai
       # 数据库连接也可在本文件直接写死（优先级高于 env_file），例如：
-      # DATABASE_URL: postgresql://user:pass@host.docker.internal:5432/dbname
+      # DATABASE_URL: postgresql://<用户>:<密码>@host.docker.internal:5432/<库名>
       # 或者用分项 POSTGRES_* 作回退来源（后端当前只读取 DATABASE_URL，
-      # 启用分项前需在 app/settings.py 里拼装连接串）：
-      # POSTGRES_USER: ${POSTGRES_USER:-user}
-      # POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pass}
+      # 启用分项前需在 app/settings.py 里拼装连接串）。占位值必须无意义、
+      # 不可照抄上线——部署时改为真实强密码并同步数据库侧改密：
+      # POSTGRES_USER: ${POSTGRES_USER:-changeme-user}
+      # POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme-password}
       # POSTGRES_HOST: ${POSTGRES_HOST:-host.docker.internal}
       # POSTGRES_PORT: ${POSTGRES_PORT:-5432}
-      # POSTGRES_DB: ${POSTGRES_DB:-dbname}
+      # POSTGRES_DB: ${POSTGRES_DB:-changeme-db}
     volumes:
       # 容器内 appuser 为 UID/GID 1000，宿主该目录需归属 UID 1000：
       #   sudo chown -R 1000:1000 ~/Documents/Docker/sxzslz/uploads
