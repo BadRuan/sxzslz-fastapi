@@ -1308,6 +1308,7 @@ docker run -d -p 8088:8088 \
   - `CORS_ORIGINS`——生产写具体域名，不要用 `*`；
   - 默认账户密码（`DEFAULT_USER_PASSWORD`，模板值 abc123）——首个超管登录后立即在 `/auth/password` 修改。
 - 仓库根的 `docker-compose.yml`（后端同名文件的符号链接）为组合部署入口：`docker compose config` 可校验；健康检查 `interval: 15s / start_period: 10s`，前端 `depends_on: backend: service_healthy`。
+- **podman 首次部署需先建外部网络**：compose 文件声明 `networks: water (external: true)`，网络不存在时 `podman-compose up` 直接报错。先执行一次 `podman network create water`（幂等要求见下），再 `podman-compose up -d --build`。
 
 ---
 
