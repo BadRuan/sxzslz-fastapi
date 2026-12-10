@@ -1,3 +1,4 @@
+import asyncio
 from datetime import date
 from typing import TYPE_CHECKING, List, Optional
 from uuid import uuid4
@@ -67,3 +68,30 @@ class User(SQLModel, table=True):
 
     def set_password(self, plain_password: str) -> None:
         self.password = ph.hash(plain_password)
+
+    # ---------- async 包装：argon2 单次 ~70ms CPU，必须离开事件循环 ----------
+
+    @classmethod
+    async def acreate_user(
+        cls,
+        username: str,
+        nickname: str,
+        password: str,
+        is_superuser: bool = False,
+    ) -> "User":
+        """create_user 的异步版：Argon2 哈希放线程池，不阻塞事件循环。"""
+        hashed = await asyncio.to_thread(ph.hash, password)
+        return cls(
+            username=username,
+            nickname=nickname,
+            password=hashed,
+            is_superuser=is_superuser,
+        )
+
+    async def acheck_password(self, plain_password: str) -> bool:
+        """check_password 的异步版：Argon2 verify 放线程池。"""
+        return await asyncio.to_thread(self.check_password, plain_password)
+
+    async def aset_password(self, plain_password: str) -> None:
+        """set_password 的异步版：Argon2 哈希放线程池。"""
+        self.password = await asyncio.to_thread(ph.hash, plain_password)

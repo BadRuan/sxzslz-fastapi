@@ -20,7 +20,7 @@ router = APIRouter()
 @router.post("/login", response_model=TokenOut)
 async def login(data: LoginRequest, session: AsyncSession = Depends(get_session)):
     user = await UserService(session).get_by_username(data.username)
-    if user is None or not user.check_password(data.password):
+    if user is None or not await user.acheck_password(data.password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="用户名或密码错误",

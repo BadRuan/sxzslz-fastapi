@@ -38,10 +38,15 @@ class StationRecordCrud:
         station_name: Optional[str] = None,
         run_status: Optional[str] = None,
         created_by: Optional[int] = None,
+        started_from: Optional[datetime] = None,
+        started_before: Optional[datetime] = None,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[Sequence[StationRecord], int]:
-        """按 started_at DESC, id DESC 分页；返回 (rows, total)。"""
+        """按 started_at DESC, id DESC 分页；返回 (rows, total)。
+
+        started_from/started_before 为 started_at 左闭右开范围。
+        """
         conditions = []
         if station_name is not None:
             conditions.append(StationRecord.station_name == station_name)
@@ -49,6 +54,10 @@ class StationRecordCrud:
             conditions.append(StationRecord.run_status == run_status)
         if created_by is not None:
             conditions.append(StationRecord.created_by == created_by)
+        if started_from is not None:
+            conditions.append(StationRecord.started_at >= started_from)
+        if started_before is not None:
+            conditions.append(StationRecord.started_at < started_before)
         base = select(StationRecord).where(*conditions)
         total = (
             await self.session.exec(select(func.count()).select_from(base.subquery()))
@@ -65,13 +74,29 @@ class StationRecordCrud:
         return rows, int(total)
 
     async def aggregate_by_station(
-        self, month_start: datetime
-    ) -> Sequence[tuple[str, float, float, int]]:
-        """单次分组查询返回每站 (station_name, 历史累计小时, 本月小时, 记录数)。"""
+        self, month_start: datetime, range_start: datetime, range_end: datetime
+    ) -> Sequence[tuple[str, float, float, float, int]]:
+        """单次分组查询返回每站 (station_name, 历史累计小时, 本月小时, 范围小时, 记录数)。
+
+        范围（左闭右开，按 started_at）用于 year_run_hours：不带参数时与本月同区间。
+        """
         month_hours = func.coalesce(
             func.sum(
                 case(
                     (StationRecord.started_at >= month_start, StationRecord.run_hours),
+                    else_=0,
+                )
+            ),
+            0,
+        )
+        range_hours = func.coalesce(
+            func.sum(
+                case(
+                    (
+                        (StationRecord.started_at >= range_start)
+                        & (StationRecord.started_at < range_end),
+                        StationRecord.run_hours,
+                    ),
                     else_=0,
                 )
             ),
@@ -82,6 +107,7 @@ class StationRecordCrud:
             StationRecord.station_name,
             total_hours,
             month_hours,
+            range_hours,
             func.count(StationRecord.id),
         ).group_by(StationRecord.station_name)
         return (await self.session.exec(stmt)).all()

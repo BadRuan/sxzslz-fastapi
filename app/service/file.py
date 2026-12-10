@@ -14,7 +14,6 @@
 `slug_factory`/`max_bytes`/`size_limit_msg`/`dirs` 即可。
 """
 
-import hashlib
 from dataclasses import dataclass
 from os import path, remove
 from pathlib import Path
@@ -46,14 +45,6 @@ class _UploadResult:
     action: Literal["proceed", "dedup_hit"]
     record: Optional[ModelT] = None
     md5: Optional[str] = None
-
-
-def _md5_file(filepath: str) -> str:
-    h = hashlib.md5()
-    with open(filepath, "rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 class BaseFileService(Generic[ModelT]):

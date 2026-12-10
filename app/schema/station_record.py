@@ -82,6 +82,9 @@ class StationOverviewOut(BaseModel):
     latest_record: Optional[StationRecordOut] = Field(
         default=None, description="该站 started_at 最新的一条，无记录为 null"
     )
-    month_run_hours: float = Field(default=0.0, description="本月（1 日 00:00 起）累计运行小时")
+    month_run_hours: float = Field(default=0.0, description="本月（1 日 00:00 起）累计运行小时；带 year/start_date/end_date 参数时为该范围口径")
+    year_run_hours: float = Field(
+        default=0.0, description="当年（1 月 1 日起，含进行中记录）累计运行小时；带范围参数时为该范围求和"
+    )
     total_run_hours: float = Field(default=0.0, description="历史累计运行小时")
     record_count: int = Field(default=0, description="该站记录总数")

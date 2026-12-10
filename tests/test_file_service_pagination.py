@@ -137,3 +137,66 @@ async def test_document_list_sort_api_param(client, session, superadmin_headers)
     assert (
         await client.get("/document/?sort=create_at", headers=superadmin_headers)
     ).status_code == 422
+
+
+async def test_image_list_has_next_beyond_last_page(session):
+    """回归 b8e4092（compute has_next）：越界页（page*page_size >= total 且 data 为空）
+    必须 has_next=False、total 仍为真实总数。
+
+    自证：修复前实现硬编码 has_next=False，恰好与本例期望同值——但那是"永远 False"
+    的退化实现；test_image_list_has_next_true_when_more_pages 会先红。本例补齐
+    page_response 统一口径（page*page_size < total）在越界侧的行为，防止有人改用
+    bool(data) 推导 has_next（越界页 data 空 → 若用 len(items) 类实现同样出错）。
+    """
+    await _seed_images(session, 3)
+    service = ImageService(session)
+    page = await service.list_paginated(page=5, page_size=2)
+    assert page.has_next is False
+    assert page.total == 3
+    assert page.data == []
+
+
+async def test_document_list_has_next_first_page_of_many(session):
+    """回归 b8e4092：首页且还有多页时 has_next=True（跨页链路上游）。
+
+    自证：修复前 document.list_paginated 硬编码 has_next=False，本断言必红。
+    """
+    await _seed_documents(session, 10)
+    service = DocumentService(session)
+    page = await service.list_paginated(page=1, page_size=4)
+    assert page.has_next is True
+    assert page.total == 10
+    assert len(page.data) == 4
+
+
+async def test_overview_api_has_next_uses_total_not_data_length(client, session, superadmin_headers):
+    """回归 b8e4092 同类问题（API 面）：聚合分页的 has_next 按 total 计算，
+    不能用 len(当页数据) 之类错误推导——聚合行远少于原始记录时两者背离。
+
+    自证：若 overview 式分页以 len(data) > page_size 判断，本页 data=2 ≤ 20 得 False，
+    而正确语义（created_at 聚合后 total=3 > page*page_size=... 见下）应为 True。
+    """
+    from datetime import datetime, timedelta
+
+    from app.model import OperationLog
+
+    base = datetime(2026, 5, 1, 10, 0, 0)
+    for i in range(3):
+        session.add(
+            OperationLog(
+                operator_id=1,
+                action="create",
+                object_type="article",
+                object_id=str(i),
+                result="success",
+                created_at=base + timedelta(days=i),
+            )
+        )
+    await session.flush()
+
+    resp = await client.get("/logs/?page=1&page_size=2", headers=superadmin_headers)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total"] == 3
+    assert len(body["data"]) == 2
+    assert body["has_next"] is True

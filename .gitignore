@@ -15,5 +15,5 @@ wheels/
 .mimocode/
 .ruff_cache/
 uploads/
-logs/.dsh/
+logs/
 .dsh/

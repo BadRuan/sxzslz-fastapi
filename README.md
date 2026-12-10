@@ -1302,6 +1302,13 @@ docker run -d -p 8088:8088 \
 - 镜像基于 `python:3.12-slim`，用 `requirements.txt`（pip 钉死版本）安装依赖，容器内监听 **0.0.0.0:8088**（`python main.py`）。
 - `.env` 已被 `.dockerignore` 排除，不进镜像；配置通过 `--env-file` 或 `-e` 在运行时注入。
 - `uploads/` 挂载为持久化卷，避免重建容器丢失上传文件。
+- **部署后必须改密**：`.env.example` / `docker-compose.yml` 注释里的 `changeme-*`、`replace-with-*` 均为无意义占位值，不可照抄上线。上线前逐项替换为真实值：
+  - `SECRET_KEY`——随机 32 字节 hex（`python -c "import secrets; print(secrets.token_hex(32))"`）。未注入时应用启动即报错退出（fail-fast，不再沿用内置占位密钥）；
+  - `DATABASE_URL` 中的数据库账号密码——与数据库侧同步改密，勿沿用模板默认；
+  - `CORS_ORIGINS`——生产写具体域名，不要用 `*`；
+  - 默认账户密码（`DEFAULT_USER_PASSWORD`，模板值 abc123）——首个超管登录后立即在 `/auth/password` 修改。
+- 仓库根的 `docker-compose.yml`（后端同名文件的符号链接）为组合部署入口：`docker compose config` 可校验；健康检查 `interval: 15s / start_period: 10s`，前端 `depends_on: backend: service_healthy`。
+- **podman 首次部署需先建外部网络**：compose 文件声明 `networks: water (external: true)`，网络不存在时 `podman-compose up` 直接报错。先执行一次 `podman network create water`（幂等要求见下），再 `podman-compose up -d --build`。
 
 ---
 

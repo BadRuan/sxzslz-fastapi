@@ -1758,13 +1758,23 @@ uv run python scripts/backfill_points.py
 
 匿名可读，固定返回 12 条（顺序见上），无记录时 `latest_record=null`、小时与计数为 0。
 
+| 查询参数 | 类型 | 默认 | 说明 |
+|------|------|------|------|
+| year | int | 无 | 自然年口径：`year_run_hours` 统计该年 1 月 1 日 00:00 至次年 1 月 1 日（左闭右开）。与 `start_date`/`end_date` 互斥，同传 → 400 |
+| start_date / end_date | string `YYYY-MM-DD` | 无 | 自定义日期范围（**含 end_date 当日**），必须成对提供且 `start_date <= end_date`，否则 400 |
+
+不带任何参数时，`year_run_hours` 按当前自然年统计。
+
 | 字段 | 类型 | 说明 |
 |------|------|------|
 | station_name | string | 泵站名称 |
 | latest_record | StationRecordOut \| null | 该站 `started_at` 最新的一条（同刻取 id 最大），无记录为 `null` |
-| month_run_hours | float | 本月累计运行小时（按 `started_at` 归属本月，从 1 日 00:00 起） |
-| total_run_hours | float | 历史累计运行小时（含往月） |
-| record_count | int | 该站记录总数 |
+| month_run_hours | float | 本月累计运行小时（按 `started_at` 归属本月，从 1 日 00:00 起；不随 `year`/日期范围参数变化） |
+| year_run_hours | float | 所选范围（`year` 或 `start_date`~`end_date`，缺省为当前自然年）累计运行小时 |
+| total_run_hours | float | 历史累计运行小时（含往月，不受范围参数影响） |
+| record_count | int | 该站记录总数（不受范围参数影响） |
+
+非法参数（`year=abc`、日期格式错误、区间倒置、`year` 与范围同传）→ 400，detail 如 `无效的日期参数 year`、`start_date 不能晚于 end_date`、`year 与 start_date/end_date 不能同时使用`。
 
 ```json
 [
@@ -1779,6 +1789,7 @@ uv run python scripts/backfill_points.py
       "operator": "管理员", "created_by": 1, "created_at": "2026-01-03 14:05:00"
     },
     "month_run_hours": 15.5,
+    "year_run_hours": 20.0,
     "total_run_hours": 23.5,
     "record_count": 3
   },
@@ -1786,6 +1797,7 @@ uv run python scripts/backfill_points.py
     "station_name": "藏墩一站",
     "latest_record": null,
     "month_run_hours": 0,
+    "year_run_hours": 0,
     "total_run_hours": 0,
     "record_count": 0
   }
@@ -1800,6 +1812,7 @@ uv run python scripts/backfill_points.py
 |------|------|------|------|
 | station_name | string | 无 | 按泵站名过滤（精确匹配） |
 | run_status | string | 无 | 按运行情况过滤 |
+| start_date / end_date | string `YYYY-MM-DD` | 无 | 按 `started_at` 过滤（**含 end_date 当日**），必须成对提供且 `start_date <= end_date`，否则 400 |
 | page | int | 1 | 页码，≥1 |
 | page_size | int | 20 | 每页条数，**范围 1~50**（本模块独立上限，与文章列表的 100 不同） |
 
@@ -1808,7 +1821,7 @@ uv run python scripts/backfill_points.py
 
 ### GET `/station-records/`（需登录）
 
-管理列表；参数与公开明细相同（`page_size` 同为 1~50）。
+管理列表；参数与公开明细相同（含 `start_date`/`end_date`，`page_size` 同为 1~50）。
 超管看全部，普通账号**强制只看** `created_by = 本人`。
 
 ### POST `/station-records/`（需登录）

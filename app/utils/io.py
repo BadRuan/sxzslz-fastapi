@@ -1,8 +1,9 @@
 import asyncio
 import errno
+import hashlib
 from os import makedirs, remove
 from os.path import exists
-from typing import Iterable
+from typing import IO, Iterable, Optional
 
 from fastapi import UploadFile
 from starlette.requests import ClientDisconnect
@@ -64,6 +65,25 @@ async def write_bytes_async(filepath: str, content: bytes) -> None:
     await asyncio.to_thread(write_bytes_sync, filepath, content)
 
 
+def _md5_file_sync(filepath: str) -> str:
+    """同步计算文件 MD5（1MB/块流式读取，不把整文件读进内存）。"""
+    h = hashlib.md5()
+    with open(filepath, "rb") as f:
+        for chunk in iter(lambda: f.read(DEFAULT_CHUNK_SIZE), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+async def md5_file_async(filepath: str) -> str:
+    """MD5 计算的异步版：磁盘读 + 哈希放线程池，不阻塞事件循环。"""
+    return await asyncio.to_thread(_md5_file_sync, filepath)
+
+
+def _open_write(filepath: str) -> IO[bytes]:
+    # 用模块全局名 open：既有测试通过 monkeypatch("app.utils.io.open") 模拟磁盘错误
+    return open(filepath, "wb")
+
+
 async def write_upload_stream(
     filepath: str,
     file: UploadFile,
@@ -72,22 +92,28 @@ async def write_upload_stream(
 ) -> int:
     """分块流式落盘上传文件（边收边写，避免整文件进内存）；返回总字节数。
 
+    文件打开与逐块写入都放线程池：慢盘不会卡事件循环，语义仍是边收边写。
+
     失败路径一律删除半成品：
     - 超过 max_bytes → FileTooLargeError
     - 磁盘满 / 无权限 / 写入失败 → StorageError
     - 客户端中断上传（取消/断网）→ ClientDisconnect 原样抛出（连接已断，无需响应体）
     """
     total = 0
+    f: Optional[IO[bytes]] = None
+    closed = False
     try:
-        with open(filepath, "wb") as f:
-            while True:
-                chunk = await file.read(chunk_size)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if max_bytes is not None and total > max_bytes:
-                    raise FileTooLargeError(max_bytes)
-                f.write(chunk)
+        f = await asyncio.to_thread(_open_write, filepath)
+        while True:
+            chunk = await file.read(chunk_size)
+            if not chunk:
+                break
+            total += len(chunk)
+            if max_bytes is not None and total > max_bytes:
+                raise FileTooLargeError(max_bytes)
+            await asyncio.to_thread(f.write, chunk)
+        await asyncio.to_thread(f.close)
+        closed = True
     except FileTooLargeError:
         _remove_quietly(filepath)
         raise
@@ -102,5 +128,20 @@ async def write_upload_stream(
         # 兜底：任何未预期异常也不留半成品
         _remove_quietly(filepath)
         raise
+    finally:
+        # 统一关句柄（含 FileTooLargeError / ClientDisconnect / CancelledError 路径）；
+        # 成功路径已显式 close 后跳过，保留 to_thread 语义
+        if not closed:
+            _close_quietly(f)
     return total
+
+
+def _close_quietly(f: Optional[IO[bytes]]) -> None:
+    """异常路径关闭已打开的文件句柄；关闭失败不掩盖原始异常。"""
+    if f is None:
+        return
+    try:
+        f.close()
+    except OSError:
+        pass
 

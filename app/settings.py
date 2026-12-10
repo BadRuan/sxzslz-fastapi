@@ -1,12 +1,25 @@
+import os
 from typing import List, NamedTuple
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# 内置占位密钥：仅开发/测试可用，生产必须通过环境变量 SECRET_KEY 覆盖
+DEFAULT_SECRET_KEY = "your-secret-key-change-in-production"
+
+
+def _non_production_allows_default_secret() -> bool:
+    # DEBUG=true 或处于 pytest 运行环境时允许缺省密钥（测试/开发显式放行）
+    return (
+        os.environ.get("PYTEST_CURRENT_TEST") is not None
+        or os.environ.get("DEBUG", "").strip().lower() in ("1", "true", "yes", "on")
+    )
 
 
 class Settings(BaseSettings):
     DATABASE_URL: str = "postgresql+asyncpg://user:pass@localhost:5432/dbname"
     DB_ECHO: bool = False
     DEBUG: bool = False
-    SECRET_KEY: str = "your-secret-key-change-in-production"
+    SECRET_KEY: str = DEFAULT_SECRET_KEY
     DEFAULT_USER_ID: int = 1
     # 逗号分隔的允许来源，如 "http://localhost:3000,https://example.com"
     CORS_ORIGINS: str = "*"
@@ -24,6 +37,16 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @field_validator("SECRET_KEY")
+    @classmethod
+    def _reject_default_secret_key_in_production(cls, v: str) -> str:
+        if v == DEFAULT_SECRET_KEY and not _non_production_allows_default_secret():
+            raise ValueError(
+                "SECRET_KEY 未配置：生产环境必须通过环境变量 SECRET_KEY 注入密钥"
+                "（开发/测试环境可设 DEBUG=true 运行）"
+            )
+        return v
 
 
 settings: Settings = Settings()

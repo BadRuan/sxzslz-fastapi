@@ -1,3 +1,4 @@
+import asyncio
 import os
 import shutil
 from pathlib import Path
@@ -52,8 +53,10 @@ def _dir_size(root: Path) -> int | None:
 async def get_storage(_: User = Depends(get_current_user)):
     """站点容量（需登录）：上传目录所在磁盘的总量/已用/剩余，并附带上传目录占用"""
     upload_root = Path(base_dir)
+    # 磁盘遍历是同步 I/O，放线程池避免卡事件循环
+    stat_target = await asyncio.to_thread(_existing_dir, upload_root)
     try:
-        usage = shutil.disk_usage(_existing_dir(upload_root))
+        usage = await asyncio.to_thread(shutil.disk_usage, stat_target)
     except (OSError, ValueError) as exc:  # 磁盘不可读：明确报错，不返回假数据
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -65,5 +68,5 @@ async def get_storage(_: User = Depends(get_current_user)):
         used=usage.used,
         free=usage.free,
         usage_percent=percent,
-        uploads_bytes=_dir_size(upload_root),
+        uploads_bytes=await asyncio.to_thread(_dir_size, upload_root),
     )

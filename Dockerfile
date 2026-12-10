@@ -10,10 +10,15 @@ WORKDIR /app
 # 非 root 运行：UID/GID 1000 与宿主常用用户对齐，bind mount 的 uploads 目录才能读写。
 RUN groupadd --gid 1000 appuser \
  && useradd --uid 1000 --gid 1000 --create-home --shell /usr/sbin/nologin appuser
+# 依赖层与代码层解耦：先只 COPY requirements.txt 装依赖，再 COPY 源码。
+# 原顺序（COPY . 在 pip install 前）任何源码字节变化都会击穿缓存、重装 177 个包。
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir  --trusted-host mirrors.huaweicloud.com -i https://mirrors.huaweicloud.com/repository/pypi/simple   -r /tmp/requirements.txt
 COPY --chown=appuser:appuser . /app
-RUN pip install --no-cache-dir  --trusted-host mirrors.huaweicloud.com -i https://mirrors.huaweicloud.com/repository/pypi/simple   -r requirements.txt \
- && mkdir -p /app/uploads \
- && chown -R appuser:appuser /app
+# uploads 单独 chown；不再 chown -R /app（原后置递归 chown 会在 podman 下把整层复制一遍）。
+# site-packages 归 root 但 world-readable，appuser 只需读。
+RUN mkdir -p /app/uploads \
+ && chown appuser:appuser /app/uploads
 VOLUME ["/app/uploads"]
 EXPOSE 8088
 USER appuser

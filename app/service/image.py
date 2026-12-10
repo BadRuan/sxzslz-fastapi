@@ -13,7 +13,7 @@ from app.schema import ImageOut, PageResponse, page_response
 from app.settings import IMAGE_TYPE_LABEL, allow_type, settings, upload_dir
 from app.service.file import BaseFileService, _UploadResult
 from app.service.operation_log import OperationService
-from app.utils import generate_webp_images, storage_error_from
+from app.utils import generate_webp_images, md5_file_async, storage_error_from
 
 
 def ensure_image_type(content_type: str | None) -> None:
@@ -45,7 +45,7 @@ class ImageService(BaseFileService[Image]):
         self, slugname: str, raw_path: str
     ) -> _UploadResult:
         # 计算原图 MD5，用于内容去重（在生成预览前，避免重复工作）
-        md5_value = _md5_file(raw_path)
+        md5_value = await md5_file_async(raw_path)
 
         # 已存在相同内容的图片：不重复落盘，复用已有记录
         existing = await self.crud.get_by_md5(md5_value)
@@ -224,13 +224,3 @@ class ImageService(BaseFileService[Image]):
         if new_view is not None:
             image.view = new_view
         return image
-
-
-def _md5_file(filepath: str) -> str:
-    import hashlib
-
-    h = hashlib.md5()
-    with open(filepath, "rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()

@@ -493,3 +493,203 @@ async def test_delete_superadmin_removes_record_and_writes_log(
     assert log.object_id == str(record_id)
     assert log.operator_id == superadmin.id
     assert log.operator_name == "超管"
+
+
+# ---------- R5：当年累计 + 明细日期范围过滤 ----------
+
+
+async def test_overview_year_run_hours_includes_current_year(
+    client, auth_headers
+):
+    """当年累计含本年度全部记录（含进行中）；不带 year 时按自然年口径"""
+    await _create(
+        client,
+        auth_headers,
+        started_at="2020-05-01T08:00:00",
+        ended_at="2020-05-01T18:30:00",
+    )
+    now = datetime.now()
+    last_year = now.year - 1
+    await _create(
+        client,
+        auth_headers,
+        station_name="大桥泵站",
+        started_at=datetime(last_year, 3, 15, 8, 0).isoformat(),
+        ended_at=datetime(last_year, 3, 15, 10, 0).isoformat(),
+    )
+    resp = await client.get("/station-records/public/overview/")
+    assert resp.status_code == 200
+    zangdun = next(
+        item for item in resp.json() if item["station_name"] == "藏墩二站"
+    )
+    daqiao = next(item for item in resp.json() if item["station_name"] == "大桥泵站")
+    # 2020 记录不在当年 → 不计入 year，但计入 total
+    assert zangdun["year_run_hours"] == 0
+    assert zangdun["total_run_hours"] == 10.5
+    # 去年记录：计入 total，不计入本月与当年（不带参数时 year=自然年口径）
+    assert daqiao["month_run_hours"] == 0
+    assert daqiao["year_run_hours"] == 0
+    assert daqiao["total_run_hours"] == 2.0
+
+
+async def test_overview_year_and_date_range_filters(client, auth_headers):
+    """?year= 与 ?start_date=&end_date= 改变 year/month 口径；范围左闭右开、end_date 含当日。"""
+    await _create(
+        client,
+        auth_headers,
+        started_at="2026-01-01T08:00:00",
+        ended_at="2026-01-01T18:30:00",
+    )
+    await _create(
+        client,
+        auth_headers,
+        station_name="大桥泵站",
+        started_at="2025-06-15T08:00:00",
+        ended_at="2025-06-15T10:00:00",
+    )
+
+    by_year = await client.get(
+        "/station-records/public/overview/", params={"year": 2025}
+    )
+    assert by_year.status_code == 200
+    zangdun = next(
+        item for item in by_year.json() if item["station_name"] == "藏墩二站"
+    )
+    daqiao = next(item for item in by_year.json() if item["station_name"] == "大桥泵站")
+    assert zangdun["month_run_hours"] == 0
+    assert zangdun["year_run_hours"] == 0
+    # month_run_hours 恒为本月口径（不随 year/range 变化）；year_run_hours 按所选范围
+    assert daqiao["month_run_hours"] == 0
+    assert daqiao["year_run_hours"] == 2.0
+    # total_run_hours / record_count / latest_record 保持全量语义不回归
+    assert zangdun["total_run_hours"] == 10.5
+    assert zangdun["record_count"] == 1
+
+    by_range = await client.get(
+        "/station-records/public/overview/",
+        params={"start_date": "2026-01-01", "end_date": "2026-01-02"},
+    )
+    assert by_range.status_code == 200
+    row = next(
+        item for item in by_range.json() if item["station_name"] == "藏墩二站"
+    )
+    # month 恒为本月口径；year_run_hours 按所选范围（含 end_date 当日）
+    assert row["month_run_hours"] == 0
+    assert row["year_run_hours"] == 10.5
+
+    # 单日范围：start=end=01-01 命中 01-01 记录（end_date 含当日）
+    inclusive = await client.get(
+        "/station-records/public/overview/",
+        params={"start_date": "2026-01-01", "end_date": "2026-01-01"},
+    )
+    row = next(
+        item for item in inclusive.json() if item["station_name"] == "藏墩二站"
+    )
+    assert row["year_run_hours"] == 10.5
+
+    # 范围外：12-31~12-31 不含 01-01 记录
+    outside = await client.get(
+        "/station-records/public/overview/",
+        params={"start_date": "2025-12-31", "end_date": "2025-12-31"},
+    )
+    row = next(
+        item for item in outside.json() if item["station_name"] == "藏墩二站"
+    )
+    assert row["month_run_hours"] == 0
+    assert row["year_run_hours"] == 0
+
+
+async def test_overview_invalid_date_params_400(client):
+    """非法日期 / year+range 同时传 / start>=end → 400 ServiceError"""
+    bad_cases = [
+        {"year": "abc"},
+        {"year": 2025, "start_date": "2026-01-01"},
+        {"start_date": "2026-01-02", "end_date": "2026-01-01"},
+        {"start_date": "not-a-date"},
+    ]
+    for params in bad_cases:
+        resp = await client.get(
+            "/station-records/public/overview/", params=params
+        )
+        assert resp.status_code == 400, f"{params} → {resp.status_code}"
+
+
+async def test_public_list_date_range_filter(client, auth_headers):
+    """明细 start_date/end_date 按 started_at 过滤，左闭右开；可与既有过滤组合"""
+    await _create(
+        client,
+        auth_headers,
+        started_at="2026-01-01T08:00:00",
+        ended_at="2026-01-01T18:30:00",
+    )
+    await _create(
+        client,
+        auth_headers,
+        station_name="大桥泵站",
+        started_at="2026-02-01T08:00:00",
+        ended_at="2026-02-01T10:00:00",
+    )
+
+    spanning = await client.get(
+        "/station-records/public/",
+        params={"start_date": "2026-01-01", "end_date": "2026-03-01"},
+    )
+    assert spanning.status_code == 200
+    assert spanning.json()["total"] == 2
+
+    jan = await client.get(
+        "/station-records/public/",
+        params={"start_date": "2026-01-01", "end_date": "2026-01-31"},
+    )
+    assert jan.json()["total"] == 1
+    assert jan.json()["data"][0]["station_name"] == "藏墩二站"
+
+    combined = await client.get(
+        "/station-records/public/",
+        params={
+            "station_name": "大桥泵站",
+            "start_date": "2026-02-01",
+            "end_date": "2026-02-02",
+        },
+    )
+    assert combined.json()["total"] == 1
+
+    invalid = await client.get(
+        "/station-records/public/", params={"start_date": "2026-13-01"}
+    )
+    assert invalid.status_code == 400
+
+
+async def test_overview_no_params_defaults_to_current_year(client, auth_headers):
+    """F1：无参 overview 的 year_run_hours = 当前自然年累计（与文档口径一致），
+    month_run_hours 仍为本月口径。去年记录既不计入 year 也不计入 month；今年非本月记录计入 year 不计入 month。"""
+    last_year = datetime.now().year - 1
+    await _create(
+        client,
+        auth_headers,
+        started_at=f"{last_year}-06-01T08:00:00",
+        ended_at=f"{last_year}-06-01T18:00:00",
+    )  # 10h，去年
+    this_year_june = datetime.now().replace(month=6, day=1)
+    if this_year_june.month == datetime.now().month:
+        # 本机月份恰为 6 月时改用 7 月，保证"今年但非本月"样本存在
+        this_year_june = this_year_june.replace(month=7)
+    await _create(
+        client,
+        auth_headers,
+        station_name="大桥泵站",
+        started_at=this_year_june.strftime("%Y-%m-%dT08:00:00"),
+        ended_at=this_year_june.strftime("%Y-%m-%dT12:30:00"),
+    )  # 4.5h，今年非本月
+
+    resp = await client.get("/station-records/public/overview/")
+    assert resp.status_code == 200
+    data = resp.json()
+    zangdun = next(r for r in data if r["station_name"] == "藏墩二站")
+    daqiao = next(r for r in data if r["station_name"] == "大桥泵站")
+    # 旧实现（缺省=本月）下这两条断言必红：今年非本月的 4.5h 会计为 0；
+    # 去年记录按自然年口径不计入 year（与 test_overview_year_run_hours_includes_current_year 一致）
+    assert zangdun["year_run_hours"] == pytest.approx(0.0)
+    assert zangdun["month_run_hours"] == pytest.approx(0.0)
+    assert daqiao["year_run_hours"] == pytest.approx(4.5)
+    assert daqiao["month_run_hours"] == pytest.approx(0.0)
