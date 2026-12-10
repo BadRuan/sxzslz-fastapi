@@ -44,7 +44,7 @@ class UserService:
         """校验旧密码后改密；旧密码错误抛 ServiceError（→400）。
         user 来自 get_current_user（同请求 session），脏对象随请求结束自动 commit。
         成功后记操作日志 update_account；写日志失败不影响主响应。"""
-        if not user.check_password(old_password):
+        if not await user.acheck_password(old_password):
             await OperationService(self.session).log_operation(
                 action="update_account",
                 object_type="account",
@@ -58,7 +58,7 @@ class UserService:
                 user_agent=user_agent,
             )
             raise ServiceError("原密码错误")
-        user.set_password(new_password)
+        await user.aset_password(new_password)
         await OperationService(self.session).log_operation(
             action="update_account",
             object_type="account",
@@ -110,7 +110,7 @@ class UserService:
                 user_agent=user_agent,
             )
             raise ServiceError("昵称已存在")
-        user = User.create_user(
+        user = await User.acreate_user(
             username=data.username,
             nickname=data.nickname,
             password=data.password or settings.DEFAULT_USER_PASSWORD,
@@ -143,7 +143,7 @@ class UserService:
     ) -> PasswordResetOut:
         """重置普通账户密码为默认密码（脏对象随请求结束 commit）。
         成功后记操作日志 update_account；写日志失败不影响主响应。"""
-        user.set_password(settings.DEFAULT_USER_PASSWORD)
+        await user.aset_password(settings.DEFAULT_USER_PASSWORD)
         await OperationService(self.session).log_operation(
             action="update_account",
             object_type="account",
