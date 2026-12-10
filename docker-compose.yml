@@ -31,14 +31,14 @@ services:
     # ports:
     #   - "8088:8088"
     healthcheck:
-      # 如果后端有 /health 且返回 200，用这个：
-      # test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/health', timeout=3)\""]
-      # 如果没有 /health 接口，改用下面这个“只检查端口”的版本：
-      test: ["CMD-SHELL", "python -c \"import socket; socket.create_connection(('127.0.0.1', 8088), 3).close()\""]
-      interval: 10s
+      # 唯一权威的健康检查定义（Dockerfile 内置的同名探测由本段覆盖）。
+      # 与 Dockerfile 版收敛为同一语义：打 /openapi.json —— 路由表加载完成才算健康，
+      # 仅端口开放（旧 socket 版）会在 init_db 未完成时误报健康。
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/openapi.json', timeout=3)\""]
+      interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 20s
+      start_period: 10s
 
   # 前端/入口 Nginx（镜像内已含静态文件，并配置反向代理到 backend）
   frontend:
