@@ -658,3 +658,38 @@ async def test_public_list_date_range_filter(client, auth_headers):
         "/station-records/public/", params={"start_date": "2026-13-01"}
     )
     assert invalid.status_code == 400
+
+
+async def test_overview_no_params_defaults_to_current_year(client, auth_headers):
+    """F1：无参 overview 的 year_run_hours = 当前自然年累计（与文档口径一致），
+    month_run_hours 仍为本月口径。去年记录既不计入 year 也不计入 month；今年非本月记录计入 year 不计入 month。"""
+    last_year = datetime.now().year - 1
+    await _create(
+        client,
+        auth_headers,
+        started_at=f"{last_year}-06-01T08:00:00",
+        ended_at=f"{last_year}-06-01T18:00:00",
+    )  # 10h，去年
+    this_year_june = datetime.now().replace(month=6, day=1)
+    if this_year_june.month == datetime.now().month:
+        # 本机月份恰为 6 月时改用 7 月，保证"今年但非本月"样本存在
+        this_year_june = this_year_june.replace(month=7)
+    await _create(
+        client,
+        auth_headers,
+        station_name="大桥泵站",
+        started_at=this_year_june.strftime("%Y-%m-%dT08:00:00"),
+        ended_at=this_year_june.strftime("%Y-%m-%dT12:30:00"),
+    )  # 4.5h，今年非本月
+
+    resp = await client.get("/station-records/public/overview/")
+    assert resp.status_code == 200
+    data = resp.json()
+    zangdun = next(r for r in data if r["station_name"] == "藏墩二站")
+    daqiao = next(r for r in data if r["station_name"] == "大桥泵站")
+    # 旧实现（缺省=本月）下这两条断言必红：今年非本月的 4.5h 会计为 0；
+    # 去年记录按自然年口径不计入 year（与 test_overview_year_run_hours_includes_current_year 一致）
+    assert zangdun["year_run_hours"] == pytest.approx(0.0)
+    assert zangdun["month_run_hours"] == pytest.approx(0.0)
+    assert daqiao["year_run_hours"] == pytest.approx(4.5)
+    assert daqiao["month_run_hours"] == pytest.approx(0.0)

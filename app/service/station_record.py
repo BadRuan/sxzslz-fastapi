@@ -74,10 +74,27 @@ def parse_year_param(value: Optional[str]) -> Optional[int]:
         raise ServiceError("无效的日期参数 year") from None
 
 
+def parse_inclusive_range(
+    start_date: Optional[str], end_date: Optional[str]
+) -> tuple[datetime, datetime]:
+    """start_date/end_date → 左闭右开 datetime 区间（F3：overview 与明细列表共用单处实现）。
+
+    两者必须成对提供且 start_date <= end_date（end_date 含当日），否则 ServiceError（→400）。
+    """
+    start_d = parse_date_param(start_date, "start_date")
+    end_d = parse_date_param(end_date, "end_date")
+    if start_d is None or end_d is None:
+        raise ServiceError("start_date 与 end_date 必须同时提供")
+    if start_d > end_d:
+        raise ServiceError("start_date 不能晚于 end_date")
+    start = datetime.combine(start_d, datetime.min.time())
+    return start, datetime.combine(end_d + timedelta(days=1), datetime.min.time())
+
+
 def resolve_overview_range(
     year: Optional[int], start_date: Optional[str], end_date: Optional[str]
 ) -> tuple[datetime, datetime]:
-    """汇总范围（左闭右开）：year 或 start/end 二选一；都不传 = 本月。
+    """汇总范围（左闭右开）：year 或 start/end 二选一；都不传 = 当前自然年（契约见 docs/frontend-api.md）。
 
     口径（已批准）：当年累计含进行中记录，按 started_at 归属，naive now。
     """
@@ -88,26 +105,9 @@ def resolve_overview_range(
         start = datetime(year, 1, 1)
         return start, datetime(year + 1, 1, 1)
     if has_range:
-        start_d = parse_date_param(start_date, "start_date")
-        end_d = parse_date_param(end_date, "end_date")
-        if start_d is None or end_d is None:
-            raise ServiceError("start_date 与 end_date 必须同时提供")
-        if start_d > end_d:
-            raise ServiceError("start_date 不能晚于 end_date")
-        start = datetime.combine(start_d, datetime.min.time())
-        return start, datetime.combine(end_d + timedelta(days=1), datetime.min.time())
+        return parse_inclusive_range(start_date, end_date)
     now = datetime.now()
-    return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0), now + timedelta(seconds=1)
-
-
-def _to_start_dt(value: Optional[date]) -> Optional[datetime]:
-    """date → 当日 00:00（范围下界，闭）。"""
-    return None if value is None else datetime.combine(value, datetime.min.time())
-
-
-def _to_end_dt(value: Optional[date]) -> Optional[datetime]:
-    """date → 次日 00:00（范围上界，开）。"""
-    return None if value is None else datetime.combine(value + timedelta(days=1), datetime.min.time())
+    return now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0), now + timedelta(seconds=1)
 
 
 def _object_name(record: StationRecord) -> str:
@@ -136,24 +136,16 @@ class StationRecordService:
         page: int = 1,
         page_size: int = STATION_RECORD_DEFAULT_PAGE_SIZE,
     ) -> PageResponse[StationRecordOut]:
-        started_from = parse_date_param(start_date, "start_date")
-        started_before_excl = _to_end_dt(parse_date_param(end_date, "end_date"))
-        if (
-            started_from is not None
-            and started_before_excl is not None
-            and datetime.combine(
-                started_from + timedelta(days=1), datetime.min.time()
-            )
-            > started_before_excl
-        ):
-            # end_date 为含当日的上界（+1 天后为开区间界）；start>end 即空区间 → 400
-            raise ServiceError("start_date 不能晚于 end_date")
+        started_from: Optional[datetime] = None
+        started_before: Optional[datetime] = None
+        if start_date is not None or end_date is not None:
+            started_from, started_before = parse_inclusive_range(start_date, end_date)
         rows, total = await self.crud.list_paginated(
             station_name=station_name,
             run_status=run_status,
             created_by=created_by,
-            started_from=_to_start_dt(started_from),
-            started_before=started_before_excl,
+            started_from=started_from,
+            started_before=started_before,
             page=page,
             page_size=page_size,
         )
@@ -170,8 +162,8 @@ class StationRecordService:
         start_date: Optional[str] = None,
         end_date: Optional[str] = None,
     ) -> list[StationOverviewOut]:
-        """12 站固定顺序汇总；month=本月口径（带范围参数时为该范围），
-        year=当年累计（含进行中，按 started_at 左闭右开）；total/count/latest 恒为全量。"""
+        """12 站固定顺序汇总；month=本月口径（恒定），
+        year=所选范围累计（缺省当前自然年，含进行中，按 started_at 左闭右开）；total/count/latest 恒为全量。"""
         now = datetime.now()
         month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         range_start, range_end = resolve_overview_range(
