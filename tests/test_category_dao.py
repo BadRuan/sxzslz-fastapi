@@ -168,3 +168,23 @@ async def test_tree_orders_by_sort(session):
     tree = await crud.get_tree_all()
     assert [n.name for n in tree] == ["一级A", "一级B"]
     assert [c.name for c in tree[1].children] == ["子A", "子B"]
+
+
+async def test_get_all_stable_order_same_sort_tiebreak(session):
+    """回归 c4a4a52（fix category question）：get_all 必须有确定 ORDER BY。
+
+    全部 sort 相同时，顺序必须按主键 id 升序稳定输出。
+    自证：若回退到 c4a4a52 之前的无 order_by 版本，SQLite 不保证返回顺序
+    （依赖插入/页布局），[c.name] == ["X", "Y", "Z"] 断言在逻辑上会红或随机翻转；
+    修复后 ORDER BY sort, id 使顺序与物理布局解耦。
+    """
+    crud = CategoryCrud(session)
+    x = await crud.create(name="X", parent_id=0, sort=0)
+    y = await crud.create(name="Y", parent_id=0, sort=0)
+    z = await crud.create(name="Z", parent_id=0, sort=0)
+    assert x.id < y.id < z.id
+    got = await crud.get_all()
+    assert [c.name for c in got] == ["X", "Y", "Z"]
+    assert [c.id for c in got] == [x.id, y.id, z.id]
+    # 重复调用顺序一致（稳定性而非单次巧合）
+    assert [c.id for c in await crud.get_all()] == [x.id, y.id, z.id]

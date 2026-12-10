@@ -151,3 +151,39 @@ async def test_adjust_zero_points_422(client, default_user, superadmin_headers):
 async def test_adjust_unknown_user_404(client, superadmin_headers):
     resp = await _adjust(client, superadmin_headers, 9999, 10)
     assert resp.status_code == 404
+
+
+# ---------- 440b087 场景强化：level 序号语义的其余暴露面 ----------
+
+
+async def test_ranking_level_number_not_threshold(client, default_user, superadmin_headers):
+    """回归 440b087（fix(points) level 返回 1–6 序号）：ranking items 的 level。
+
+    自证：修复前 level_of 直接返回阈值元组，500 分用户会得 level==500、
+    level_points 字段不存在（KeyError/None），本断言必红；修复后为序号 3、
+    门槛 500。与既有 test_ranking_order_and_rank 互补——该例只顺带断言 rank 顺序。
+    """
+    await _adjust(client, superadmin_headers, default_user.id, 500)
+    resp = await client.get("/points/ranking?period=total&limit=10")
+    assert resp.status_code == 200
+    item = next(i for i in resp.json()["items"] if i["user_id"] == default_user.id)
+    assert item["level"] == 3          # 不是阈值 500
+    assert item["level_name"] == "活跃作者"
+    assert item["level_points"] == 500  # 当前档门槛
+
+
+async def test_profile_users_level_number_and_level_points(
+    client, default_user, superadmin_headers
+):
+    """回归 440b087：GET /points/users/{id} 的 level/level_points（profile_of 面）。
+
+    自证：修复前 profile 里 level 是阈值（200 分 → level==200 而非 2）、
+    无 level_points 键（下方 get 默认 None ≠ 100），两处断言均红。
+    """
+    await _adjust(client, superadmin_headers, default_user.id, 200)
+    resp = await client.get(f"/points/users/{default_user.id}")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["level"] == 2           # 撰稿人序号，非阈值 200
+    assert body["level_name"] == "撰稿人"
+    assert body["level_points"] == 100  # 当前档门槛（LEVELS[1][0]）
