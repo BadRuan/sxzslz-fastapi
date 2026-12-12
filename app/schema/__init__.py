@@ -44,6 +44,8 @@ from app.schema.operation_log import OperationLogOut
 from app.schema.station_record import (
     StationOverviewOut,
     StationRecordCreate,
+    StationRecordImportError,
+    StationRecordImportOut,
     StationRecordOut,
     StationRecordUpdate,
 )
@@ -65,6 +67,8 @@ from app.schema.point import (
 )
 from app.schema.system import StorageOut
 from app.schema.user import (
+    AvatarOut,
+    AvatarUpdate,
     BaseInfoOut,
     PasswordResetOut,
     UserCreate,
@@ -87,6 +91,8 @@ __all__ = [
     "ArticleStatsScope",
     "ArticleSort",
     "ArticleUpdate",
+    "AvatarOut",
+    "AvatarUpdate",
     "BaseInfoOut",
     "BackfillItemOut",
     "BackfillReportOut",
@@ -120,6 +126,8 @@ __all__ = [
     "SearchScope",
     "StationOverviewOut",
     "StationRecordCreate",
+    "StationRecordImportError",
+    "StationRecordImportOut",
     "StationRecordOut",
     "StationRecordUpdate",
     "StorageOut",

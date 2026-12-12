@@ -88,3 +88,17 @@ class StationOverviewOut(BaseModel):
     )
     total_run_hours: float = Field(default=0.0, description="历史累计运行小时")
     record_count: int = Field(default=0, description="该站记录总数")
+
+
+class StationRecordImportError(BaseModel):
+    """导入失败行明细：Excel 行号（表头为第 1 行，数据从第 2 行起计）与原因。"""
+
+    row: int
+    reason: str
+
+
+class StationRecordImportOut(BaseModel):
+    """导入结果：合法行批量入库，失败行逐行报告（不中断整批）。"""
+
+    imported: int = Field(default=0, description="成功导入条数")
+    errors: list[StationRecordImportError] = Field(default=[], description="失败行明细")

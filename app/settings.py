@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     # 上传大小上限（MB）：图片 / 文档，超出返回 400
     MAX_IMAGE_SIZE_MB: int = 30
     MAX_DOCUMENT_SIZE_MB: int = 50
+    # 运行记录导入 xlsx 大小上限（MB），超出返回 400（与导出行数上限对称）
+    MAX_IMPORT_FILE_SIZE_MB: int = 10
     # 批量上传：单个请求最多文件数（图片 / 文档各自计数）
     MAX_BATCH_FILES: int = 20
     # 超管创建普通账户 / 重置普通账户密码时使用的默认密码

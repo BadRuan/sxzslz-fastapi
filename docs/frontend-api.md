@@ -22,6 +22,7 @@
 12. [泵站运行记录 `/station-records`](#12-泵站运行记录-station-records)
 13. [通用数据结构](#13-通用数据结构)
 14. [常见问题 FAQ](#14-常见问题-faq)
+15. [账户头像与运行记录 Excel 导入导出](#15-账户头像与运行记录-excel-导入导出)
 
 ---
 
@@ -1914,6 +1915,8 @@ uv run python scripts/backfill_points.py
 
 日志可经 `GET /logs/`（`object_type=station_record`）查询；日志写失败不影响主操作。
 
+> Excel 导入 / 导出 / 模板三个接口及响应字段见 [§15 账户头像与运行记录 Excel 导入导出](#15-账户头像与运行记录-excel-导入导出)。
+
 ---
 ## 13. 通用数据结构
 
@@ -2149,4 +2152,65 @@ const article = await post("/articles/", {
 ```
 
 其中 `get/post` 为统一封装：自动带 token、统一解析 `detail` 错误、401 跳登录。
+
+---
+
+## 15. 账户头像与运行记录 Excel 导入导出
+
+> 本章为 1.11.0 新增能力：账户头像（`PUT`/`DELETE /users/me/avatar`）与运行记录（`/station-records/`）Excel 导入 / 导出 / 模板。三个 Excel 接口均需登录，可见范围沿用「超管全量、普通用户仅本人」约定。
+
+### 15.1 账户头像
+
+头像不是独立上传接口：先用 `POST /image/` 上传图片拿到 `slug`，再由本接口把该 slug 绑定为头像。服务端在 `user` 表保存 `avatar_slug`（业务关联 `image.slug`，无 DB 外键），`UserOut.avatar_url` 由此派生为 `/image/<avatar_slug>`；`avatar_slug` 为空时 `avatar_url=null`。
+
+| 方法 | 路径 | 请求 | 响应 |
+|------|------|------|------|
+| PUT | `/users/me/avatar` | `{"avatar_slug": "a1b2c3d4e5f6g7h8.png"}` | `{"avatar_url": "/image/a1b2c3d4e5f6g7h8.png"}` |
+| DELETE | `/users/me/avatar` | — | `{"avatar_url": null}` |
+
+**失败**：`401 未提供认证凭据`；`404 图片不存在`；`403 只能使用自己上传的图片作为头像`；`400 头像必须是图片`；`422` body 缺失或 slug 超长。DELETE 幂等，无自定义头像时同样返回 `{"avatar_url": null}`。
+
+**默认头像与裁剪**：未设置头像时前端渲染 **SVG 默认头像**（`src/components/UserAvatar.vue`，取昵称首字，配色与品牌一致），不要传占位图片 URL。前端在上传前用 canvas 做 **1:1 正方形居中裁剪并缩放到 256×256**（行业通用头像尺寸，`src/components/AvatarCropModal.vue` 的 `crop_square`），所以存入的图片本身就是正方形头像；预览与显示统一 `object-fit: cover`。上传成功后同步 `auth` 与 `baseinfo` store，顶栏、个人页、账户管理即时更新。设置 / 清除头像写操作日志（`action=update_account`，`message=设置头像`/`清除头像`），日志失败不影响主响应。
+
+```js
+// 前端顺序：裁剪 → 上传 → 绑定
+const blob = await crop_square(img, file.type);          // 256×256 正方形
+const form = new FormData(); form.append("file", blob, "avatar.png");
+const { slug } = await postForm("/image/", form);
+const { avatar_url } = await put("/users/me/avatar", { avatar_slug: slug });
+// 删除头像：await del("/users/me/avatar")
+```
+
+> 存量库需先执行 `scripts/migrate_add_avatar.py` 补 `avatar_slug` 列（幂等），否则 `UserOut` 读取会失败。
+
+### 15.2 运行记录 Excel 模板 / 导出 / 导入
+
+| 方法 | 路径 | 说明 | 响应 |
+|------|------|------|------|
+| GET | `/station-records/template` | 下载导入模板（表头 + 示例行，运行小时列注明自动计算） | `运行记录导入模板.xlsx` |
+| GET | `/station-records/export` | 按当前筛选条件导出 | `运行记录-YYYYMMDD.xlsx` |
+| POST | `/station-records/import` | `multipart/form-data`，字段名 `file` | `StationRecordImportOut` |
+
+导出与模板均为 `.xlsx` 二进制流（`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`），`Content-Disposition: attachment; filename*=UTF-8''<urlencoded 中文名>`；**下载需走携带 JWT 的 Blob 请求**（`responseType: "blob"`），不能用 `<a href>` 直接打开。导出筛选参数与列表接口一致：`station_name`、`run_status`、`start_date`、`end_date`；可见范围服务端收敛（`created_by=visible_user_id(current_user)`），超管全量、普通用户仅本人填报的记录。
+
+导入文件上限 `MAX_IMPORT_FILE_SIZE_MB`（默认 10MB）、数据行数上限 **10000**，导出上限同为 **10000** 行。合法行批量入库、失败行逐行报告且不中断整批；DB 级异常整批回滚。`created_by` 固定为导入者，`run_hours` 由服务端按开始/结束时间计算（模板中该列仅供说明，导入时不读取）。
+
+**表头（13 列，导出与模板一致，缺必填列会被拒绝）**：
+
+```
+泵站名称 | 开始时间 | 结束时间 | 运行小时 | 进水池水位(米) | 出水池水位(米) | 净扬程(米)
+电压(V) | 电流(A) | 机温(℃) | 水泵流量(m³/s) | 运行情况 | 值班人员
+```
+
+**响应示例**：
+
+```json
+{"imported": 2, "errors": [{"row": 4, "reason": "结束时间必须晚于开始时间"}]}
+```
+
+`row` 为 Excel 行号（表头第 1 行，数据从第 2 行起）；`errors` 为空数组表示全部成功。
+
+**常见失败**（统一 `{"detail": "..."}`，400）：`文件为空`；`文件大小超过 10MB 上限`；`无效的 Excel 文件，请使用 .xlsx 格式模板`；`Excel 文件没有表头行`；`表头缺少必填列：…`；`导入数据超过 10000 条上限，请分批导入`；`导出数据超过 10000 条上限，请缩小筛选范围后重试`。行级原因（`errors[].reason`）如 `泵站名称不能为空`、`运行情况不能为空`、`值班人员不能为空`、`无效的泵站名称`、`{列名}格式无效`/`{列名}不能为空`/`{列名}必须为数字`、`结束时间必须晚于开始时间`。未登录 401；非 `.xlsx` 文件按内容校验而非仅看后缀。
+
+导入 / 导出写操作日志（`object_type=station_record`，`action=import`/`export`，`object_name` 为文件名 /「运行记录导入」/「导出运行记录 N 条」），可经 `GET /logs/` 追溯；日志失败不影响主操作。
 

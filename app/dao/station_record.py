@@ -32,6 +32,47 @@ class StationRecordCrud:
     async def get(self, record_id: int) -> Optional[StationRecord]:
         return await self.session.get(StationRecord, record_id)
 
+    async def add_many(self, records: Sequence[StationRecord]) -> Sequence[StationRecord]:
+        """批量入库（导入用）：add_all + 一次 flush。"""
+        self.session.add_all(records)
+        await self.session.flush()
+        return records
+
+    async def list_all(
+        self,
+        *,
+        station_name: Optional[str] = None,
+        run_status: Optional[str] = None,
+        created_by: Optional[int] = None,
+        started_from: Optional[datetime] = None,
+        started_before: Optional[datetime] = None,
+    ) -> tuple[Sequence[StationRecord], int]:
+        """全量列表（导出用）：与 list_paginated 同条件集，但按 started_at ASC, id ASC
+        返回（时间正序便于填写/回溯），并附带总数。"""
+        conditions = []
+        if station_name is not None:
+            conditions.append(StationRecord.station_name == station_name)
+        if run_status is not None:
+            conditions.append(StationRecord.run_status == run_status)
+        if created_by is not None:
+            conditions.append(StationRecord.created_by == created_by)
+        if started_from is not None:
+            conditions.append(StationRecord.started_at >= started_from)
+        if started_before is not None:
+            conditions.append(StationRecord.started_at < started_before)
+        base = select(StationRecord).where(*conditions)
+        total = (
+            await self.session.exec(select(func.count()).select_from(base.subquery()))
+        ).one()
+        rows = (
+            await self.session.exec(
+                base.order_by(
+                    StationRecord.started_at.asc(), StationRecord.id.asc()
+                )
+            )
+        ).all()
+        return rows, int(total)
+
     async def list_paginated(
         self,
         *,
