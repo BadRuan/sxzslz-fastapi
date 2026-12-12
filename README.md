@@ -89,7 +89,7 @@ uv run pytest tests/test_auth_api.py::test_login # 单个用例
 
 | 角色 | 判定 | 能力 |
 |------|------|------|
-| 超级管理员 | `user.is_superuser = true`（默认账号 `ruanfumin`；存量库执行 `uv run python scripts/migrate_add_is_superuser.py`） | 任意文章可改/删/恢复，并可指定作者 `user_id` 与发布时间 `create_at`；可见/可改/可删全部图片与文档；可创建/停用普通账户、重置普通账户密码为 `abc123` |
+| 超级管理员 | `user.is_superuser = true`（默认账号 `ruanfumin`） | 任意文章可改/删/恢复，并可指定作者 `user_id` 与发布时间 `create_at`；可见/可改/可删全部图片与文档；可创建/停用普通账户、重置普通账户密码为 `abc123` |
 | 普通用户 | 其余账号 | 仅操作**自己**的文章与上传文件；列表只见自己上传的；`view_count` / `like_count` 不可 PATCH |
 
 前端可从 `/auth/me` 或 `/base/` 的 `user[].is_superuser` 判断角色，控制管理入口显隐。
@@ -236,7 +236,7 @@ Content-Type: application/json
 
 ## 我的头像 `/users/me/avatar`
 
-> 登录用户可调用（无需超管）。账户头像为业务关联：在 `user` 表存 `avatar_slug`（对应 `image.slug`，无数据库外键），`UserOut.avatar_url` 由此派生。未设置时 `avatar_url=null`，**默认 SVG 头像由前端渲染**（`src/components/UserAvatar.vue`，取昵称首字）；存量库需执行 `scripts/migrate_add_avatar.py` 补列。
+> 登录用户可调用（无需超管）。账户头像为业务关联：在 `user` 表存 `avatar_slug`（对应 `image.slug`，无数据库外键），`UserOut.avatar_url` 由此派生。未设置时 `avatar_url=null`，**默认 SVG 头像由前端渲染**（`src/components/UserAvatar.vue`，取昵称首字）；`avatar_slug` 列由启动时 `create_all` 建出（新库），老库缺列需手动补 DDL。
 
 | 方法 | 路径 | 请求 | 响应 | 失败 |
 |------|------|------|------|------|
@@ -1289,28 +1289,21 @@ uploads/                 # 上传落盘目录（已 gitignore）
 
 ## 数据库升级（存量库）
 
-启动时的 `create_all` 只建新表、**不会修改已有表结构**。`image` / `document` 的 `user_id` 列迁移**已在部署库执行**（存量数据已置 1）；其他环境（如新搭环境的旧备份库）可用幂等脚本同步：
+**全新部署无需任何迁移**：服务启动时 `init_db()` 执行 `SQLModel.metadata.create_all`，按模型定义自动建出全部表、索引与列。
+
+`create_all` 只建**不存在的表**、**不会修改已有表结构**（SQLModel / SQLAlchemy 行为）——老库缺列、缺表或列定义变更是升不上来的，需要手动补 DDL，或清库重建。
+
+历史上的一次性库结构升级脚本（头像列、超管列、`user_id` 列、积分系统、图片 md5、日志时间戳等）已在 v1.12.0 清理，仓库里不再保留。需要给老库补结构时，从 git 历史把对应脚本取回来执行（脚本均幂等，**执行前先确认目标库**）：
 
 ```bash
-uv run python scripts/migrate_add_user_id.py
+git log --oneline --diff-filter=D -- scripts/          # 找到删除脚本的那次提交
+git show <提交或标签>:scripts/<脚本名>.py > /tmp/migrate_xxx.py
+uv run python /tmp/migrate_xxx.py
 ```
 
-脚本做的事（PG，可重复执行）：
-
-```sql
-ALTER TABLE image ADD COLUMN IF NOT EXISTS user_id INTEGER;
-UPDATE image SET user_id = 1 WHERE user_id IS NULL;
-ALTER TABLE image ALTER COLUMN user_id SET NOT NULL;
-ALTER TABLE image ALTER COLUMN user_id DROP DEFAULT;
--- document 同样四条
-```
-
-`user_id` 为业务层关联（无数据库外键），**必填、无默认值**——上传接口自动写入当前登录用户 id。
-
-积分系统的表与列（`user.is_active` / `last_login_date` / `login_streak`、`point_record`、`point_summary`）同样需要在存量库补 DDL；脚本幂等、可重复执行，**执行前先确认目标库**：
+积分回填仍用仓库内的 `scripts/backfill_points.py`（一次性，按文章阅读/点赞与上传量为存量用户补历史分）：
 
 ```bash
-uv run python scripts/migrate_add_points_system.py        # 建表 + 补 user 三列 + 为存量用户建 0 分汇总行
 uv run python scripts/backfill_points.py                  # 一次性回填历史积分（Q=1，仅基础行为分）
 ```
 

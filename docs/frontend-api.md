@@ -2181,7 +2181,7 @@ const { avatar_url } = await put("/users/me/avatar", { avatar_slug: slug });
 // 删除头像：await del("/users/me/avatar")
 ```
 
-> 存量库需先执行 `scripts/migrate_add_avatar.py` 补 `avatar_slug` 列（幂等），否则 `UserOut` 读取会失败。
+> `user.avatar_slug` 列由启动时 `create_all` 在建全新库时自动创建；`create_all` 不改已有表结构，老库缺列需手动补 DDL——历史版本的一次性升级脚本已清理，需要时从 git 历史取回。
 
 ### 15.2 运行记录 Excel 模板 / 导出 / 导入
 

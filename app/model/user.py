@@ -36,7 +36,8 @@ class User(SQLModel, table=True):
     last_login_date: Optional[date] = Field(default=None, nullable=True)
     login_streak: int = Field(default=0)
     # 头像：业务关联 image.slug（无数据库外键）；未设置时 avatar_url=null，默认 SVG 由前端渲染。
-    # 存量库需执行 scripts/migrate_add_avatar.py 补列。
+    # 该列由启动时 create_all 自动创建（新库）；create_all 不改已有表结构。
+    # 历史版本的库结构升级脚本已清理，需要时可从 git 历史取回。
     avatar_slug: Optional[str] = Field(default=None, nullable=True, max_length=50)
 
     @property
