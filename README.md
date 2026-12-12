@@ -1293,13 +1293,17 @@ uploads/                 # 上传落盘目录（已 gitignore）
 
 `create_all` 只建**不存在的表**、**不会修改已有表结构**（SQLModel / SQLAlchemy 行为）——老库缺列、缺表或列定义变更是升不上来的，需要手动补 DDL，或清库重建。
 
-历史上的一次性库结构升级脚本（头像列、超管列、`user_id` 列、积分系统、图片 md5、日志时间戳等）已在 v1.12.0 清理，仓库里不再保留。需要给老库补结构时，从 git 历史把对应脚本取回来执行（脚本均幂等，**执行前先确认目标库**）：
+历史上的一次性库结构升级脚本（头像列、超管列、`user_id` 列、积分系统、图片 md5、日志时间戳等）已在 `d15c35c` 清理，仓库里不再保留。需要给老库补结构时，从 git 历史把对应脚本取回来执行：
 
 ```bash
 git log --oneline --diff-filter=D -- scripts/          # 找到删除脚本的那次提交
-git show <提交或标签>:scripts/<脚本名>.py > /tmp/migrate_xxx.py
+git show d15c35c^:scripts/<脚本名>.py > /tmp/migrate_xxx.py
 uv run python /tmp/migrate_xxx.py
 ```
+
+这些脚本的 DDL 都用 `ADD COLUMN IF NOT EXISTS`，重复执行不会报错；但 `migrate_add_is_superuser.py` 除了加列还会 **无条件把 `ruanfumin` 置为超管**（`UPDATE ... SET is_superuser = TRUE WHERE username = ... AND is_superuser = FALSE`）——你手工降权过该账户的话，重跑会把它提回来。其余脚本只补结构、只回填 `NULL`，重跑安全。
+
+**执行前先确认目标库**。
 
 积分回填仍用仓库内的 `scripts/backfill_points.py`（一次性，按文章阅读/点赞与上传量为存量用户补历史分）：
 
