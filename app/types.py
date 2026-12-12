@@ -37,6 +37,15 @@ FILE_DEFAULT_PAGE_SIZE: Final[int] = 30
 STATION_RECORD_FORBIDDEN: Final[str] = "无权修改他人运行记录"
 STATION_RECORD_DELETE_FORBIDDEN: Final[str] = "仅超级管理员可删除泵站运行记录"
 
+# 头像专属 403 文案（仅本人可设置/清除自己的头像，超管也不代设）
+AVATAR_FORBIDDEN: Final[str] = "只能使用自己上传的图片作为头像"
+
+# 运行记录导出单次上限（超限 400，提示缩小查询范围）
+STATION_RECORD_EXPORT_MAX_ROWS: Final[int] = 10000
+
+# 运行记录导入单次数据行上限（与导出对称；超限 400，提示分批导入）
+STATION_RECORD_IMPORT_MAX_ROWS: Final[int] = 10000
+
 # 12 个合法泵站名（顺序与前端 stationStore / 设计 §4 完全一致，全角括号不得改写）
 STATION_NAMES: Final[tuple[str, ...]] = (
     "藏墩二站",

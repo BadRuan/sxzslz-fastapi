@@ -35,6 +35,8 @@ colorama==0.4.6 ; sys_platform == 'win32'
     #   click
     #   typer
     #   uvicorn
+defusedxml==0.7.1
+    # via sxzslz-fastapi
 detect-installer==0.1.0
     # via fastapi-cloud-cli
 dnspython==2.8.0
@@ -43,6 +45,8 @@ email-validator==2.3.0
     # via
     #   fastapi
     #   pydantic
+et-xmlfile==2.0.0
+    # via openpyxl
 fastapi==0.136.3
     # via sxzslz-fastapi
 fastapi-cli==0.0.24
@@ -85,6 +89,8 @@ markupsafe==3.0.3
     #   werkzeug
 mdurl==0.1.2
     # via markdown-it-py
+openpyxl==3.1.5
+    # via sxzslz-fastapi
 pillow==12.2.0
     # via sxzslz-fastapi
 pycparser==3.0 ; implementation_name != 'PyPy'

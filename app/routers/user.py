@@ -2,10 +2,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth import get_current_user, require_superuser
+from app.dao import ImageCrud
 from app.database import get_session
 from app.model import User
 from app.routers._common import client_info
 from app.schema import (
+    AvatarOut,
+    AvatarUpdate,
     PasswordResetOut,
     UserCreate,
     UserOut,
@@ -13,7 +16,7 @@ from app.schema import (
     UserStatusUpdate,
 )
 from app.service import UserService
-from app.types import ACCOUNT_MANAGE_FORBIDDEN
+from app.types import ACCOUNT_MANAGE_FORBIDDEN, AVATAR_FORBIDDEN
 
 router = APIRouter()
 
@@ -85,6 +88,48 @@ async def update_account_status(
         data.is_active,
         operator_id=current_user.id,
         operator_name=current_user.nickname,
+        client_ip=client_ip,
+        user_agent=user_agent,
+    )
+
+
+@router.put("/me/avatar", response_model=AvatarOut)
+async def update_my_avatar(
+    data: AvatarUpdate,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """设置本人头像：绑定本人上传的图片 slug（来自 POST /image/ 响应）。
+    图片不存在 → 404；图片不是本人上传 → 403；非图片类型 → 400。"""
+    client_ip, user_agent = client_info(request)
+    image = await ImageCrud(session).get_by_slug(data.avatar_slug)
+    if image is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="图片不存在"
+        )
+    if image.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=AVATAR_FORBIDDEN
+        )
+    return await UserService(session).set_avatar(
+        current_user,
+        image,
+        client_ip=client_ip,
+        user_agent=user_agent,
+    )
+
+
+@router.delete("/me/avatar", response_model=AvatarOut)
+async def clear_my_avatar(
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """清除本人头像（幂等）：avatar_url 恢复 null，前端渲染默认 SVG。"""
+    client_ip, user_agent = client_info(request)
+    return await UserService(session).clear_avatar(
+        current_user,
         client_ip=client_ip,
         user_agent=user_agent,
     )

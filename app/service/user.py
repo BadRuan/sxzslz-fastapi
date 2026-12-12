@@ -2,10 +2,11 @@ from typing import List, Optional
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.dao import PointSummaryCrud, UserCrud
+from app.dao import ImageCrud, PointSummaryCrud, UserCrud
 from app.errors import ServiceError
-from app.model import User
+from app.model import Image, User
 from app.schema import (
+    AvatarOut,
     PasswordResetOut,
     UserCreate,
     UserOut,
@@ -189,3 +190,68 @@ class UserService:
             user_agent=user_agent,
         )
         return UserStatusOut(id=user.id, is_active=user.is_active)
+
+    async def set_avatar(
+        self,
+        user: User,
+        image: Image,
+        *,
+        client_ip: Optional[str] = None,
+        user_agent: Optional[str] = None,
+    ) -> AvatarOut:
+        """把本人上传的图片绑定为头像（脏对象随请求结束 commit）。
+        图片归属与存在性校验在 router 层完成（403/404）；
+        此处只校验必须是图片类型，然后写 avatar_slug 并记操作日志。"""
+        if not (image.mime_type or "").startswith("image/"):
+            await OperationService(self.session).log_operation(
+                action="update_account",
+                object_type="account",
+                object_id=str(user.id),
+                object_name=user.username,
+                operator_id=user.id,
+                operator_name=user.nickname,
+                result="failed",
+                message="头像必须是图片",
+                client_ip=client_ip,
+                user_agent=user_agent,
+            )
+            raise ServiceError("头像必须是图片")
+        user.avatar_slug = image.slug
+        await self.session.flush()
+        await OperationService(self.session).log_operation(
+            action="update_account",
+            object_type="account",
+            object_id=str(user.id),
+            object_name=user.username,
+            operator_id=user.id,
+            operator_name=user.nickname,
+            result="success",
+            message="设置头像",
+            client_ip=client_ip,
+            user_agent=user_agent,
+        )
+        return AvatarOut(avatar_url=user.avatar_url)
+
+    async def clear_avatar(
+        self,
+        user: User,
+        *,
+        client_ip: Optional[str] = None,
+        user_agent: Optional[str] = None,
+    ) -> AvatarOut:
+        """清除头像（幂等）：avatar_slug 置空，avatar_url 恢复 null（默认 SVG 由前端渲染）。"""
+        user.avatar_slug = None
+        await self.session.flush()
+        await OperationService(self.session).log_operation(
+            action="update_account",
+            object_type="account",
+            object_id=str(user.id),
+            object_name=user.username,
+            operator_id=user.id,
+            operator_name=user.nickname,
+            result="success",
+            message="清除头像",
+            client_ip=client_ip,
+            user_agent=user_agent,
+        )
+        return AvatarOut(avatar_url=None)

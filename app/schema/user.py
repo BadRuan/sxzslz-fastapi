@@ -1,3 +1,5 @@
+from typing import Optional
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schema.category import CategoryTree
@@ -11,6 +13,22 @@ class UserOut(BaseModel):
     nickname: str
     is_superuser: bool = False
     is_active: bool = True
+    # 头像可访问 URL（相对路径，前端拼 BASE）；无头像为 null（默认 SVG 由前端渲染）
+    avatar_url: Optional[str] = Field(default=None, description="头像 URL，未设置头像为 null")
+
+
+class AvatarUpdate(BaseModel):
+    """PUT /users/me/avatar：绑定本人上传的图片为头像。"""
+
+    avatar_slug: str = Field(
+        min_length=1, max_length=50, description="本人上传图片的 slug（来自 POST /image/ 响应）"
+    )
+
+
+class AvatarOut(BaseModel):
+    """头像设置 / 清除结果；avatar_url 为 null 表示已恢复默认 SVG。"""
+
+    avatar_url: Optional[str] = Field(default=None, description="当前头像 URL（null = 默认 SVG）")
 
 
 class UserCreate(BaseModel):

@@ -1,13 +1,26 @@
 """泵站运行记录路由（/station-records，设计 §6）。
 
 公开读（匿名）：12 站汇总与明细分页；
-管理（登录）：列表 / 新增 / 修改（本人或超管）/ 删除（仅超管）。
+管理（登录）：列表 / 新增 / 修改（本人或超管）/ 删除（仅超管）/ 导入导出（登录）。
 路由层不写业务逻辑，仅做权限与 404 拦截。
 """
 
+from datetime import datetime
 from typing import List, Optional
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from fastapi.responses import StreamingResponse
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.auth import get_current_user, require_superuser
@@ -18,10 +31,12 @@ from app.schema import (
     PageResponse,
     StationOverviewOut,
     StationRecordCreate,
+    StationRecordImportOut,
     StationRecordOut,
     StationRecordUpdate,
 )
 from app.service import StationRecordService
+from app.service.station_record import EXCEL_MIME
 from app.types import (
     DEFAULT_PAGE,
     STATION_RECORD_DEFAULT_PAGE_SIZE,
@@ -182,3 +197,82 @@ async def delete_record(
         user_agent=user_agent,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/export",
+    summary="导出运行记录 xlsx（登录；超管全量+筛选，普通仅本人）",
+)
+async def export_records(
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+    station_name: Optional[str] = Query(default=None, description="按泵站名过滤"),
+    run_status: Optional[str] = Query(default=None, description="按运行情况过滤"),
+    start_date: Optional[str] = Query(default=None, description="开始日期范围起 YYYY-MM-DD（含）"),
+    end_date: Optional[str] = Query(default=None, description="开始日期范围止 YYYY-MM-DD（含当日）"),
+):
+    """筛选条件与列表一致；可见范围由 visible_user_id 收敛。"""
+    client_ip, user_agent = client_info(request)
+    content = await StationRecordService(session).export(
+        station_name=station_name,
+        run_status=run_status,
+        start_date=start_date,
+        end_date=end_date,
+        created_by=visible_user_id(current_user),
+        user=current_user,
+        client_ip=client_ip,
+        user_agent=user_agent,
+    )
+    filename = f"运行记录-{datetime.now():%Y%m%d}.xlsx"
+    return StreamingResponse(
+        iter([content]),
+        media_type=EXCEL_MIME,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"
+        },
+    )
+
+
+@router.get(
+    "/template",
+    summary="运行记录导入模板 xlsx（登录）",
+)
+async def download_template(
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """表头 + 示例行（运行小时列标注自动计算）。"""
+    content = StationRecordService(session).build_template()
+    filename = "运行记录导入模板.xlsx"
+    return StreamingResponse(
+        iter([content]),
+        media_type=EXCEL_MIME,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"
+        },
+    )
+
+
+@router.post(
+    "/import",
+    response_model=StationRecordImportOut,
+    summary="导入运行记录 xlsx（登录；错误行返回 {row, reason}）",
+)
+async def import_records(
+    request: Request,
+    file: UploadFile = File(..., description="xlsx 文件（表头与模板一致）"),
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """合法行批量入库（created_by=导入者、run_hours 服务端计算），
+    错误行逐行报告；DB 级异常整批回滚。"""
+    client_ip, user_agent = client_info(request)
+    content = await file.read()
+    return await StationRecordService(session).import_xlsx(
+        content=content,
+        filename=file.filename or "",
+        user=current_user,
+        client_ip=client_ip,
+        user_agent=user_agent,
+    )

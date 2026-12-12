@@ -35,6 +35,16 @@ class User(SQLModel, table=True):
     # 最近一次登录日期（每日登录计分、连续登录里程碑用）与连续登录天数
     last_login_date: Optional[date] = Field(default=None, nullable=True)
     login_streak: int = Field(default=0)
+    # 头像：业务关联 image.slug（无数据库外键）；未设置时 avatar_url=null，默认 SVG 由前端渲染。
+    # 存量库需执行 scripts/migrate_add_avatar.py 补列。
+    avatar_slug: Optional[str] = Field(default=None, nullable=True, max_length=50)
+
+    @property
+    def avatar_url(self) -> Optional[str]:
+        """头像可访问 URL（与 image 模块约定一致，相对路径由前端拼 BASE）；未设置返回 None。"""
+        if not self.avatar_slug:
+            return None
+        return f"/image/{self.avatar_slug}"
 
     articles: List['Article'] = Relationship(
         back_populates="user",

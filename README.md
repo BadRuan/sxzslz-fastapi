@@ -50,6 +50,7 @@ CORS_ORIGINS=http://localhost:3000
 ACCESS_TOKEN_EXPIRE_MINUTES=720
 MAX_IMAGE_SIZE_MB=30
 MAX_DOCUMENT_SIZE_MB=50
+MAX_IMPORT_FILE_SIZE_MB=10
 ```
 
 > `DEFAULT_USER_ID` 为创建文章时的默认作者 ID，需对应数据库中已存在的用户。
@@ -233,9 +234,22 @@ Content-Type: application/json
 
 ---
 
+## 我的头像 `/users/me/avatar`
+
+> 登录用户可调用（无需超管）。账户头像为业务关联：在 `user` 表存 `avatar_slug`（对应 `image.slug`，无数据库外键），`UserOut.avatar_url` 由此派生。未设置时 `avatar_url=null`，**默认 SVG 头像由前端渲染**（`src/components/UserAvatar.vue`，取昵称首字）；存量库需执行 `scripts/migrate_add_avatar.py` 补列。
+
+| 方法 | 路径 | 请求 | 响应 | 失败 |
+|------|------|------|------|------|
+| PUT | `/users/me/avatar` | `{"avatar_slug": "<本人上传图片的 slug>"}` | `AvatarOut` `{"avatar_url": "/image/<slug>"}` | `404 图片不存在`；`403 只能使用自己上传的图片作为头像`；`400 头像必须是图片`；未登录 401 |
+| DELETE | `/users/me/avatar` | — | `AvatarOut` `{"avatar_url": null}` | 未登录 401；幂等，无头像时同样成功 |
+
+`avatar_slug` 来自 `POST /image/` 的响应；前端在上传前用 canvas 做 **1:1 正方形居中裁剪并缩放到 256×256**（行业通用头像尺寸），因此存入的图片本身就是正方形头像。设置/清除均写操作日志（`action=update_account`，`message=设置头像`/`清除头像`），日志失败不影响主响应。详见 [frontend-api.md](docs/frontend-api.md) 的「账户头像与运行记录 Excel 导入导出」章节。
+
+---
+
 ## 用户账户管理 `/users`
 
-> 仅超级管理员（`is_superuser=true`）可调用；普通用户 → `403 仅超级管理员可管理用户账户`。无注册接口，普通账户统一由超管创建。
+> 以下三个接口仅超级管理员（`is_superuser=true`）可调用；普通用户 → `403 仅超级管理员可管理用户账户`。无注册接口，普通账户统一由超管创建。
 
 ### POST `/users/`
 
@@ -328,6 +342,8 @@ Content-Type: application/json
 | POST | `/users/` | ✓ | 创建普通账户（仅超管，密码缺省 abc123） | `UserOut` |
 | POST | `/users/{id}/reset-password` | ✓ | 重置普通账户密码为 abc123（仅超管） | `{"detail": ...}` |
 | PATCH | `/users/{id}/status` | ✓ | 停用/启用普通账户（仅超管，内容保留） | 200 `{id, is_active}` |
+| PUT | `/users/me/avatar` | ✓ | 设置本人头像（绑定本人上传图片 slug，非超管接口） | `AvatarOut` |
+| DELETE | `/users/me/avatar` | ✓ | 清除本人头像（幂等，`avatar_url` 恢复 null） | `AvatarOut` |
 | GET | `/points/rules` | ✗ | 积分规则（行为/里程碑/等级/质量系数，前端勿硬编码） | `PointRulesOut` |
 | GET | `/points/me` | ✓ | 我的积分档案（总/日/月分、等级、下一档差额、连续登录） | `PointSummaryOut` |
 | GET | `/points/users/{user_id}` | ✗ | 指定用户积分档案（作者主页用） | `UserProfilePointsOut` |
@@ -365,6 +381,9 @@ Content-Type: application/json
 | PATCH | `/document/{slug}` | ✓ | 改文件展示名（本人或超管） | `DocumentOut` |
 | DELETE | `/document/{slug}` | ✓ | 删除文件（本人或超管，清磁盘） | 204 空 |
 | GET | `/document/{slug}` | ✓ | 下载文件（本人或超管） | 二进制流 |
+| GET | `/station-records/export` | ✓ | 按筛选条件导出运行记录 Excel（表头同导入模板，上限 10000 行） | `.xlsx` 二进制流 |
+| GET | `/station-records/template` | ✓ | 下载运行记录导入模板（表头 + 示例行） | `.xlsx` 二进制流 |
+| POST | `/station-records/import` | ✓ | 导入运行记录 Excel（`multipart/form-data`，字段名 `file`） | `StationRecordImportOut` |
 
 > 响应模型与[数据模型](#数据模型)章节一一对应；标 ✓ 的接口需携带 `Authorization: Bearer <token>`。
 
@@ -1069,6 +1088,16 @@ files: <二进制文件2>
 | slug | string | URL 唯一标识 |
 | nickname | string | 昵称（展示名） |
 | is_superuser | bool | 是否超管（默认账号 `ruanfumin` 为 `true`；前端可据此控制管理入口） |
+| avatar_url | string \| null | 头像地址（`/image/<avatar_slug>`）；未设置头像为 `null`，前端渲染默认 SVG |
+
+### AvatarUpdate / AvatarOut / StationRecordImportOut
+
+| 结构 | 字段 | 说明 |
+|------|------|------|
+| `AvatarUpdate` | `avatar_slug: str` | 本人上传图片的 slug（1–50 字） |
+| `AvatarOut` | `avatar_url: str \| null` | 设置成功返回 `/image/<slug>`；清除头像返回 `null` |
+| `StationRecordImportError` | `row: int`, `reason: str` | Excel 行号（表头第 1 行，数据从第 2 行起）与失败原因 |
+| `StationRecordImportOut` | `imported: int`, `errors: StationRecordImportError[]` | 成功条数与逐行失败明细（合法行批量入库，失败行不中断整批） |
 
 ### BaseInfoOut
 
