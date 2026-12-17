@@ -9,6 +9,7 @@ from uvicorn import run
 from app.database import init_db
 from app.errors import register_error_handlers
 from app.routers import (
+    admin_router,
     article_router,
     auth_router,
     baseinfo_router,
@@ -80,6 +81,7 @@ for router, prefix, tags in [
     (operation_log_router, "/logs", ["操作日志模块"]),
     (point_router, "/points", ["积分模块"]),
     (station_record_router, "/station-records", ["泵站运行记录模块"]),
+    (admin_router, "/admin", ["后台看板模块"]),
 ]:
     app.include_router(router, prefix=prefix, tags=tags)
 
