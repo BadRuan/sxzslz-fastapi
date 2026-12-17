@@ -14,6 +14,7 @@ class DashboardKpiOut(BaseModel):
     month_new_count: int = Field(ge=0, description="口径见 month_label")
     month_label: str = Field(description="如「本月新增文章」/「我的近半月发布」")
     storage_used_bytes: int = Field(ge=0)
+    storage_uploads_bytes: int = Field(ge=0, description="uploads 上传目录占用字节数")
     storage_total_bytes: int = Field(ge=0)
     storage_usage_percent: float = Field(ge=0, le=100)
 

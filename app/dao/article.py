@@ -376,7 +376,7 @@ class ArticleCrud:
     ) -> list["CategoryStat"]:
         """按二级分类统计未删除文章数，返回 [(分类名, 数量)]，按数量降序、同名靠前。"""
         stmt = (
-            select(Category.name, func.count())
+            select(Category.id, Category.name, func.count())
             .select_from(Article)
             .join(ArticleCategory, ArticleCategory.article_id == Article.id)
             .join(Category, Category.id == ArticleCategory.category_id)
@@ -387,9 +387,12 @@ class ArticleCrud:
         )
         if user_id is not None:
             stmt = stmt.where(Article.user_id == user_id)
-        stmt = stmt.group_by(Category.name).order_by(func.count().desc(), Category.name)
+        # 分类名允许重名：必须按 id+name 分组，否则不同父级下的同名二级分类会被合并
+        stmt = stmt.group_by(Category.id, Category.name).order_by(
+            func.count().desc(), Category.name, Category.id
+        )
         rows = (await self.session.exec(stmt)).all()
-        return [CategoryStat(str(name), int(c)) for name, c in rows]
+        return [CategoryStat(str(name), int(c)) for _id, name, c in rows]
 
     async def count_created_between(
         self,

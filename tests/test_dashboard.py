@@ -71,3 +71,28 @@ async def test_count_by_category_aggregates_secondary(session, default_user):
 async def test_count_by_category_empty_db(session):
     """空库返回空列表，不抛异常"""
     assert await ArticleCrud(session).count_by_category() == []
+
+
+async def test_count_by_category_keeps_same_name_under_different_parents(session, default_user):
+    """分类名允许重名：不同父级下的同名二级分类必须分开统计，不能合并"""
+    p1 = Category(name="主体工程", parent_id=0, sort=1)
+    p2 = Category(name="附属工程", parent_id=0, sort=2)
+    session.add_all([p1, p2])
+    await session.flush()
+    c1 = Category(name="土建", parent_id=p1.id, sort=1)
+    c2 = Category(name="土建", parent_id=p2.id, sort=1)
+    session.add_all([c1, c2])
+    await session.flush()
+    a1 = await _add(session, user_id=default_user.id, title="y1", create_at=datetime.now())
+    a2 = await _add(session, user_id=default_user.id, title="y2", create_at=datetime.now())
+    a3 = await _add(session, user_id=default_user.id, title="y3", create_at=datetime.now())
+    session.add_all([
+        ArticleCategory(article_id=a1.id, category_id=c1.id),
+        ArticleCategory(article_id=a2.id, category_id=c1.id),
+        ArticleCategory(article_id=a3.id, category_id=c2.id),
+    ])
+    await session.flush()
+
+    stats = await ArticleCrud(session).count_by_category()
+
+    assert [(s.name, s.count) for s in stats] == [("土建", 2), ("土建", 1)]

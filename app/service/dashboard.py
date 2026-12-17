@@ -58,16 +58,17 @@ class DashboardService:
         )
 
         try:
-            total, used, _free, percent, _uploads = await disk_stats(Path(base_dir))
+            total, used, _free, percent, uploads = await disk_stats(Path(base_dir))
         except (OSError, ValueError):
             # 磁盘不可读时给 0 而不是让整个看板 500：KPI 卡显示 0%，接口仍可用
-            total, used, percent = 0, 0, 0.0
+            total, used, percent, uploads = 0, 0, 0.0, 0
         return DashboardKpiOut(
             article_total=article_total,
             user_total=user_total,
             month_new_count=month_new_count,
             month_label=label,
             storage_used_bytes=used,
+            storage_uploads_bytes=uploads or 0,
             storage_total_bytes=total,
             storage_usage_percent=percent,
         )
