@@ -45,3 +45,14 @@ async def test_empty_db_does_not_500(client, auth_headers):
     assert body["categories"] == []
     assert body["activities"] == []
     assert all(p["count"] == 0 for p in body["daily"])
+
+
+async def test_disk_unreadable_degrades_to_zero(client, auth_headers, monkeypatch):
+    async def _raise(root):
+        raise OSError("disk gone")
+
+    monkeypatch.setattr("app.service.dashboard.disk_stats", _raise)
+    res = await client.get("/admin/dashboard", headers=auth_headers)
+    assert res.status_code == 200
+    assert res.json()["kpi"]["storage_usage_percent"] == 0.0
+    assert res.json()["kpi"]["storage_total_bytes"] == 0

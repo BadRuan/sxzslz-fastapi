@@ -85,6 +85,7 @@ from app.schema.user import (
 )
 
 __all__ = [
+    "ActivityOut",
     "ArticleBatchCategoryIn",
     "ArticleBatchCategoryOut",
     "ArticleCreate",
@@ -98,7 +99,6 @@ __all__ = [
     "ArticleStatsScope",
     "ArticleSort",
     "ArticleUpdate",
-    "ActivityOut",
     "AvatarOut",
     "AvatarUpdate",
     "BaseInfoOut",
