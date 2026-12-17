@@ -40,6 +40,9 @@
 
 ### 配置 `.env`
 
+配置的唯一事实来源是**仓库根目录**（`sxzslz_pro/.env`），本目录的 `.env` 是指向它的符号链接（`../.env`），
+模板见根目录 `.env.example`。从根目录执行 compose 时 compose 也读这份文件，后端与 compose 不会各说各话。
+
 ```env
 DATABASE_URL=postgresql+asyncpg://user:password@localhost:5432/dbname
 DB_ECHO=false
@@ -1333,7 +1336,7 @@ docker run -d -p 8088:8088 \
   - `DATABASE_URL` 中的数据库账号密码——与数据库侧同步改密，勿沿用模板默认；
   - `CORS_ORIGINS`——生产写具体域名，不要用 `*`；
   - 默认账户密码（`DEFAULT_USER_PASSWORD`，模板值 abc123）——首个超管登录后立即在 `/auth/password` 修改。
-- 仓库根的 `docker-compose.yml`（后端同名文件的符号链接）为组合部署入口：`docker compose config` 可校验；健康检查 `interval: 15s / start_period: 10s`，前端 `depends_on: backend: service_healthy`。
+- 仓库根（上层目录 `sxzslz_pro/`）的 `docker-compose.yml` 是唯一的组合部署入口，本目录不再保留同名文件：`docker compose config` 可校验；健康检查 `interval: 15s / start_period: 10s`，前端 `depends_on: backend: service_healthy`。compose 通过 `env_file: ./.env` 读取根目录配置，`DATABASE_URL` 缺失时直接报错，不会带默认库名启动。
 - **podman 首次部署需先建外部网络**：compose 文件声明 `networks: water (external: true)`，网络不存在时 `podman-compose up` 直接报错。先执行一次 `podman network create water`（幂等要求见下），再 `podman-compose up -d --build`。
 
 ---
