@@ -1,5 +1,5 @@
-from typing import List, Literal, Optional, Tuple
-from datetime import datetime
+from typing import List, Literal, NamedTuple, Optional, Tuple
+from datetime import date, datetime, timedelta
 from sqlalchemy import and_, delete as sa_delete, exists, insert as sa_insert, or_
 from sqlalchemy.orm import selectinload
 from sqlmodel import select, func, desc, update
@@ -8,6 +8,13 @@ from app.errors import ServiceError
 from app.model import Article, ArticleCategory, Category
 from app.schema.common import decode_cursor, encode_cursor
 from app.utils.search import escape_like, split_terms
+
+
+class CategoryStat(NamedTuple):
+    """按分类聚合结果；同时满足 (name, count) 元组解包与 .name/.count 属性访问。"""
+
+    name: str
+    count: int
 
 
 class ArticleCrud:
@@ -341,6 +348,48 @@ class ArticleCrud:
             article.is_deleted = False
             await self.session.flush()
         return article
+
+    async def count_daily(
+        self,
+        start_at: date,
+        end_at: date,
+        user_id: Optional[int] = None,
+    ) -> dict[date, int]:
+        """按天统计 [start_at, end_at] 内发布的未删除文章数，返回 {date: count}。
+
+        两端均为自然日且包含当天；只返回有数据的天，补零由 service 负责。
+        """
+        day = func.date(Article.create_at)
+        stmt = select(day, func.count()).where(
+            Article.is_deleted == False,  # noqa: E712
+            Article.create_at >= datetime.combine(start_at, datetime.min.time()),
+            Article.create_at < datetime.combine(end_at + timedelta(days=1), datetime.min.time()),
+        )
+        if user_id is not None:
+            stmt = stmt.where(Article.user_id == user_id)
+        stmt = stmt.group_by(day)
+        rows = (await self.session.exec(stmt)).all()
+        return {date.fromisoformat(str(d)): int(c) for d, c in rows if d is not None}
+
+    async def count_by_category(
+        self, user_id: Optional[int] = None
+    ) -> list["CategoryStat"]:
+        """按二级分类统计未删除文章数，返回 [(分类名, 数量)]，按数量降序、同名靠前。"""
+        stmt = (
+            select(Category.name, func.count())
+            .select_from(Article)
+            .join(ArticleCategory, ArticleCategory.article_id == Article.id)
+            .join(Category, Category.id == ArticleCategory.category_id)
+            .where(
+                Article.is_deleted == False,  # noqa: E712
+                Category.parent_id != 0,
+            )
+        )
+        if user_id is not None:
+            stmt = stmt.where(Article.user_id == user_id)
+        stmt = stmt.group_by(Category.name).order_by(func.count().desc(), Category.name)
+        rows = (await self.session.exec(stmt)).all()
+        return [CategoryStat(str(name), int(c)) for name, c in rows]
 
     async def count_created_between(
         self,
