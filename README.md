@@ -335,6 +335,19 @@ Content-Type: application/json
 
 ---
 
+## 管理端数据看板 `/admin/dashboard`
+
+仅登录用户可用：超管返回全站聚合，普通用户自动收窄为本人范围（不返回 403）。响应固定 4 个键 `kpi` / `daily` / `categories` / `activities`：
+
+- `kpi`：文章/图片/文件/用户总数、存储总量与上传目录占用；磁盘不可读或 `statvfs` 返回值异常时降级为 0，接口仍 200。
+- `daily`：近 30 天逐日发布量，缺失日期补 0。
+- `categories`：前 5 个分类 + 「其他」，按分类 id 聚合（同父级下重名子分类不合并）。
+- `activities`：最近 8 条操作日志，`created_at` 固定序列化为 `YYYY-MM-DD HH:MM:SS`。
+
+回归入口：`pytest -q tests/test_dashboard.py tests/test_dashboard_service.py tests/test_dashboard_api.py`（权限收敛、空库 200、磁盘 OSError / ValueError 降级均有具名用例）。
+
+---
+
 ## 接口总览
 
 | 方法 | 路径 | 鉴权 | 说明 | 响应模型 |
@@ -353,6 +366,7 @@ Content-Type: application/json
 | GET | `/points/records` | ✓ | 积分流水分页（普通恒本人；超管可指定 user_id 或全站） | `PageResponse[PointRecordOut]` |
 | GET | `/points/ranking` | ✗ | 日/月/总榜（`period=day\|month\|total`，`limit` 1–100） | `RankingOut` |
 | POST | `/points/adjust` | ✓ | 管理员调分（仅超管，分非 0、原因必填） | `PointRecordOut` |
+| GET | `/admin/dashboard` | ✓ | 管理端数据看板（超管全站 / 普通仅本人；磁盘异常降级 0） | `DashboardOut` |
 | GET | `/logs/` | ✓ | 操作日志分页查询（超管查全量可按 operator_id 过滤；普通用户只看本人） | `PageResponse[OperationLogOut]` |
 | GET | `/base/` | ✗ | 首页基础信息（分类树 + 用户列表） | `BaseInfoOut` |
 | GET | `/base/storage` | ✓ | 站点容量（磁盘用量 + uploads 占用） | `StorageOut` |
