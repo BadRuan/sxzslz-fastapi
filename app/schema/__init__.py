@@ -32,6 +32,13 @@ from app.schema.common import (
     encode_cursor,
     page_response,
 )
+from app.schema.dashboard import (
+    ActivityOut,
+    CategorySliceOut,
+    DailyPointOut,
+    DashboardKpiOut,
+    DashboardOut,
+)
 from app.schema.file import (
     DocumentOut,
     DocumentSort,
@@ -91,6 +98,7 @@ __all__ = [
     "ArticleStatsScope",
     "ArticleSort",
     "ArticleUpdate",
+    "ActivityOut",
     "AvatarOut",
     "AvatarUpdate",
     "BaseInfoOut",
@@ -100,6 +108,10 @@ __all__ = [
     "CategoryOut",
     "CategoryTree",
     "CategoryUpdate",
+    "CategorySliceOut",
+    "DailyPointOut",
+    "DashboardKpiOut",
+    "DashboardOut",
     "DocumentOut",
     "DocumentSort",
     "DocumentUpdate",
