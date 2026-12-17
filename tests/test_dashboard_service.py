@@ -1,5 +1,6 @@
 """看板聚合逻辑：补零、前 5 + 其他、角色收敛、空库不崩。"""
 
+import re
 from datetime import datetime, timedelta
 
 from app.dao.operation_log import OperationLogCrud
@@ -105,3 +106,9 @@ async def test_activities_latest_eight_scoped_to_user(session, default_user, sup
     assert all(a.operator_name == "管理员" for a in out.activities)
     times = [a.created_at for a in out.activities]
     assert times == sorted(times, reverse=True)
+    # 响应序列化口径由 ActivityOut.field_serializer 决定，断言格式为 YYYY-MM-DD HH:MM:SS
+    dumped = out.model_dump(mode="json")["activities"]
+    assert all(
+        re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", a["created_at"])
+        for a in dumped
+    )

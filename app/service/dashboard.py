@@ -40,7 +40,9 @@ class DashboardService:
             activities=await self._activities(scope_user_id),
         )
 
-    async def _kpi(self, current_user: User, scope_user_id) -> DashboardKpiOut:
+    async def _kpi(
+        self, current_user: User, scope_user_id: int | None
+    ) -> DashboardKpiOut:
         total_stmt = select(func.count()).select_from(Article).where(
             Article.is_deleted == False  # noqa: E712
         )
@@ -73,7 +75,7 @@ class DashboardService:
             storage_usage_percent=percent,
         )
 
-    async def _daily(self, scope_user_id) -> List[DailyPointOut]:
+    async def _daily(self, scope_user_id: int | None) -> List[DailyPointOut]:
         today = date.today()
         start = today - timedelta(days=DAILY_DAYS - 1)
         counts = await self.articles.count_daily(start, today, scope_user_id)
@@ -85,7 +87,7 @@ class DashboardService:
             for i in range(DAILY_DAYS)
         ]
 
-    async def _categories(self, scope_user_id) -> List[CategorySliceOut]:
+    async def _categories(self, scope_user_id: int | None) -> List[CategorySliceOut]:
         rows = await self.articles.count_by_category(scope_user_id)
         head, tail = rows[:CATEGORY_TOP], rows[CATEGORY_TOP:]
         slices = [CategorySliceOut(name=name, count=count) for name, count in head]
@@ -93,7 +95,7 @@ class DashboardService:
             slices.append(CategorySliceOut(name="其他", count=sum(c for _, c in tail)))
         return slices
 
-    async def _activities(self, scope_user_id) -> List[ActivityOut]:
+    async def _activities(self, scope_user_id: int | None) -> List[ActivityOut]:
         logs, _total = await OperationLogCrud(self.session).list_paginated(
             operator_id=scope_user_id, page=1, page_size=ACTIVITY_LIMIT
         )

@@ -60,6 +60,20 @@ async def test_disk_unreadable_degrades_to_zero(client, auth_headers, monkeypatc
     assert res.json()["kpi"]["storage_uploads_bytes"] == 0
 
 
+async def test_disk_value_error_degrades_to_zero(client, auth_headers, monkeypatch):
+    """statvfs 返回值异常（ValueError）同样降级为 0，接口仍 200。"""
+
+    async def _raise(root):
+        raise ValueError("invalid statvfs result")
+
+    monkeypatch.setattr("app.service.dashboard.disk_stats", _raise)
+    res = await client.get("/admin/dashboard", headers=auth_headers)
+    assert res.status_code == 200
+    assert res.json()["kpi"]["storage_usage_percent"] == 0.0
+    assert res.json()["kpi"]["storage_total_bytes"] == 0
+    assert res.json()["kpi"]["storage_uploads_bytes"] == 0
+
+
 async def test_storage_uploads_bytes_passthrough(client, auth_headers, monkeypatch):
     async def _stats(root):
         return 1000, 400, 600, 40.0, 250
