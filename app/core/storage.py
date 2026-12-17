@@ -19,7 +19,7 @@ def existing_dir(path: Path) -> Path:
 
 
 def dir_size(root: Path) -> int | None:
-    """递归统计目录占用（字节）；无权限或目录缺失时返回 None"""
+    """递归统计目录占用（字节）；目录缺失返回 0；遍历遇 OSError 返回 None"""
     if not root.is_dir():
         return 0
     total = 0
